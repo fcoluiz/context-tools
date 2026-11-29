@@ -1902,6 +1902,67 @@ test('E2E: principal ativa do orquestrador não recebe oferta de sessão nova, s
   }
 });
 
+test('E2E: CONTEXT_TOOLS_HOST_CONTINUATION=1 cala a oferta de sessão nova; o handoff segue funcionando', () => {
+  // O host corta o contexto e abre a sessão nova sozinho: nada de oferta, pergunta, .prompt.md nem
+  // lembrete; só uma linha de custo. Outro valor, ou ausente, é o fluxo de sempre.
+  const raiz = repo({ comMapa: false, comMudanca: true });
+  const transcritos = mkdtempSync(join(tmpdir(), 'ctx-transc-'));
+  const config = mkdtempSync(join(tmpdir(), 'ctx-claude-config-'));
+  const home = mkdtempSync(join(tmpdir(), 'ctx-home-'));
+  const uso = (n) => JSON.stringify({
+    type: 'assistant', timestamp: new Date(17e11 + n * 60000).toISOString(),
+    message: { usage: { cache_read_input_tokens: 260000, cache_creation_input_tokens: 100 } },
+  });
+  const sessao = (sid, extra) => {
+    writeFileSync(join(transcritos, `${sid}.jsonl`), Array.from({ length: 40 }, (_, i) => uso(i)).join('\n') + '\n');
+    const env = { CLAUDE_CODE_SESSION_ID: sid, CONTEXT_TOOLS_TRANSCRIPTS: transcritos, CLAUDE_CONFIG_DIR: config, CONTEXT_TOOLS_HOME: home, ...extra };
+    return {
+      stop: () => rodar('handoff.mjs', ['--stop-report', `--root=${raiz}`], raiz, env),
+      meio: () => rodar('handoff-meio-turno.mjs', [`--root=${raiz}`], raiz, env),
+      lembrete: () => rodar('handoff-lembrete.mjs', [`--root=${raiz}`], raiz, env),
+      prompt: () => rodar('handoff.mjs', ['--prompt', `--root=${raiz}`], raiz, env),
+    };
+  };
+  const texto = (r) => (r.stdout.trim() ? JSON.parse(r.stdout).hookSpecificOutput.additionalContext : '');
+  const doc = (sid) => join(raiz, '.claude', `handoff-${sid.slice(0, 8)}.md`);
+  const semPrompt = () => !readdirSync(join(raiz, '.claude')).some((f) => f.endsWith('.prompt.md'));
+  try {
+    const h = sessao('host-corta', { CONTEXT_TOOLS_HOST_CONTINUATION: '1' });
+    const r = h.stop();
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(texto(r), /Session at \d+k tokens/);
+    assert.match(texto(r), /host handles continuation/);
+    assert.doesNotMatch(texto(r), /AskUserQuestion|Fresh session from the handoff|Handoff ready|fill in the four/);
+    assert.equal(texto(h.stop()), '', 'avisa uma vez só');
+    assert.equal(h.lembrete().stdout.trim(), '', 'sem lembrete');
+    assert.ok(semPrompt(), 'sem .prompt.md');
+
+    // O host pede o handoff no corte: --prompt funciona e diz de que sessão veio.
+    const p = h.prompt();
+    assert.equal(p.status, 0, p.stderr);
+    assert.match(p.stdout, /Continuing work from a previous session/);
+    assert.match(p.stdout, /Origin: session `host-corta`/);
+
+    const meio = sessao('host-meio', { CONTEXT_TOOLS_HOST_CONTINUATION: '1' }).meio();
+    assert.equal(meio.status, 0, meio.stderr);
+    assert.match(texto(meio), /host handles continuation/);
+    assert.doesNotMatch(texto(meio), /AskUserQuestion|MID-TURN/);
+
+    // Valor diferente de "1" (e ausente): fluxo normal, com oferta depois do bloco preenchido.
+    for (const [sid, extra] of [['host-outro', { CONTEXT_TOOLS_HOST_CONTINUATION: 'true' }], ['host-ausente', {}]]) {
+      const s = sessao(sid, extra);
+      const f1 = s.stop();
+      assert.equal(f1.status, 0, f1.stderr);
+      assert.doesNotMatch(texto(f1), /host handles continuation/, `${sid}: não é host`);
+      writeFileSync(doc(sid), readFileSync(doc(sid), 'utf8').replace(/^(- \*\*.+?\*\*)\s*$/m, '$1 parei no parser'));
+      assert.match(texto(s.stop()), /Handoff ready/, `${sid}: oferta normal`);
+    }
+    assert.ok(!semPrompt(), 'o fluxo normal grava o .prompt.md');
+  } finally {
+    for (const d of [raiz, transcritos, config, home]) rmSync(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  }
+});
+
 test('E2E: SessionStart apaga handoffs gerados com mais de 7 dias, e só os gerados', () => {
   const raiz = repo({ comMapa: false });
   const dir = join(raiz, '.claude');

@@ -60,6 +60,13 @@ export function limiarDeContexto(env = process.env) {
 export const modoSemUsuario = (env = process.env) => env.CONTEXT_TOOLS_HANDOFF_AUTO === '1';
 
 /**
+ * O host desta sessão corta o contexto sozinho (`CONTEXT_TOOLS_HOST_CONTINUATION=1`): ele abre a
+ * sessão nova por conta própria e pede o handoff na hora do corte. Então nenhum hook oferece sessão
+ * nova por tamanho de contexto. Outra variável que `CONTEXT_TOOLS_HOST` (claude/codex) de propósito.
+ */
+export const hostContinua = (env = process.env) => env.CONTEXT_TOOLS_HOST_CONTINUATION === '1';
+
+/**
  * Sinal para quem orquestra: com `CONTEXT_TOOLS_HANDOFF_SIGNAL=<arquivo>`, o handoff pronto vira um
  * JSON nesse arquivo (sessão, pasta, caminhos do handoff e do prompt, contexto). Só caminhos e
  * números: o conteúdo fica no handoff. Devolve se gravou.

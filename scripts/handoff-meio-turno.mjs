@@ -43,9 +43,11 @@ async function main() {
   const m = metricasDaSessao(caminho);
   if (!m) return;
   const t = makeT(detectLang(loadConfig(root)));
-  const linhas = handoff.avisoDaFase1(root, sid, m, t, salvar);
+  // Principal do orquestrador: só a orientação de compactar, sem perguntar por sessão nova.
+  const principal = modoSemUsuario() ? null : handoff.avisoDaPrincipal(root, sid, m, t, estado, salvar);
+  const linhas = principal !== null ? [principal] : handoff.avisoDaFase1(root, sid, m, t, salvar);
   // Sem usuário, o pedido de preencher e encerrar já veio em `avisoDaFase1`: perguntar não tem a quem.
-  if (!modoSemUsuario()) linhas.push(t('ses.meioTurno', { cmd: comandoDoHandoff(root, sid) }));
+  if (principal === null && !modoSemUsuario()) linhas.push(t('ses.meioTurno', { cmd: comandoDoHandoff(root, sid) }));
   writeHookOutput(root, {
     hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: linhas.join('\n') },
   });

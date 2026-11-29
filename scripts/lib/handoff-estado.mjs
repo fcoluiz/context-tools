@@ -125,6 +125,24 @@ export function estadoDoAviso(root, sid) {
   return { estado, salvar };
 }
 
+/** Por quanto tempo o registro de sessão principal do orquestrador vale. */
+const VALIDADE_PRINCIPAL_MS = 7 * 24 * 3600 * 1000;
+
+/**
+ * A sessão é a principal ativa de um orquestrador? Ele registra cada uma em
+ * `<CLAUDE_CONFIG_DIR ou ~/.claude>/orquestrador/sessoes/<id>.json`, com `at` (epoch ms). Lido
+ * direto, sem depender do orquestrador instalado: sem o arquivo, ou com `at` de mais de 7 dias,
+ * nada muda. A principal não troca de sessão (continua recebendo os avisos das filhas), então
+ * oferecer sessão nova a ela só atrapalha.
+ */
+export function principalDoOrquestrador(sid, env = process.env, agora = Date.now()) {
+  if (!sid || !/^[\w.-]+$/.test(sid)) return false;
+  const base = env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude');
+  const reg = safe(() => JSON.parse(readFileSync(join(base, 'orquestrador', 'sessoes', `${sid}.json`), 'utf8')), null);
+  const at = reg && Number(reg.at);
+  return Number.isFinite(at) && agora - at < VALIDADE_PRINCIPAL_MS;
+}
+
 /** O handoff aceito para retomada: `{ origem, em }`, ou `null`. */
 export function lerPendente(root) {
   const p = lerStore(root)[PENDENTE];

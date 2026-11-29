@@ -41,12 +41,12 @@ import {
   sessionId, caminhoDoHandoff, estadoDoAviso, blocoVolatilPreenchido, lerPendente, gravarPendente,
   LIMIAR_PADRAO, limiarDeContexto, modoSemUsuario, gravarSinal,
   consumirHandoff, jaConsumidoPor, origemPorPrefixo, limparHandoffsAntigos, comandoDoHandoff,
-  DIAS_RETENCAO, JANELA_AUTO_MS,
+  DIAS_RETENCAO, JANELA_AUTO_MS, principalDoOrquestrador,
 } from './lib/handoff-estado.mjs';
 import { bareName, parseFile } from './symbols.mjs';
 import {
   transcriptDaSessao, metricasDaSessao, multiplicadorDeCusto,
-  transcriptsRecentes, vereditoDaDivisao, fatosDaSessao,
+  transcriptsRecentes, vereditoDaDivisao, fatosDaSessao, edicoesDepoisDe,
 } from './lib/sessao.mjs';
 import { makeT, detectLang } from './lib/i18n.mjs';
 import { recordMetric } from './lib/telemetry.mjs';
@@ -328,6 +328,11 @@ function stopReport(root, t, evento = {}) {
 
   const destino = caminhoDoHandoff(root, sid);
 
+  // Principal do orquestrador: não troca de sessão, então nem aviso de sessão nova, nem prompt
+  // em disco, nem lembrete. `resposta` marcada cala o resto deste fluxo e o `handoff-lembrete.mjs`.
+  const principal = avisoDaPrincipal(root, sid, m, t, estado, salvar);
+  if (principal !== null) { if (principal) emitir(principal); return; }
+
   // ---- FASE 2: o prompt, quando ele finalmente vale alguma coisa ------------------------
   //
   // O prompt NÃO pode sair junto do aviso, e isso não é economia: na hora do aviso o bloco
@@ -470,6 +475,35 @@ export function comRespostaFinal(doc, resposta) {
  * 25 o aviso chegou 100k+ depois, no pior caso em 703k. Quem chegar primeiro avisa; o outro vê o
  * estado gravado e segue para a fase 2.
  */
+/**
+ * `null` quando a sessão não é uma principal ativa do orquestrador; senão o texto a emitir UMA
+ * vez (só a orientação de compactar), ou `''` quando já foi emitido.
+ */
+function avisoDaPrincipal(root, sid, m, t, estado, salvar) {
+  if (!principalDoOrquestrador(sid)) return null;
+  if (estado && estado.resposta) return '';
+  salvar({ ...(estado || {}), aviso: (estado && estado.aviso) || Date.now(), resposta: 'principal' });
+  return t('ses.principal', { ctx: Math.round(m.contexto / 1000), cmd: comandoDoHandoff(root, sid) });
+}
+
+/**
+ * Quantos turnos com edição a sessão teve depois da última gravação do handoff: a régua de
+ * "bloco volátil velho". O preenchimento é a última escrita no arquivo, então o `mtime` dele
+ * contra o `timestamp` das edições do transcript diz o quanto o trabalho andou desde então.
+ * Edições do próprio handoff (e do `.prompt.md`) não contam. `null` quando não dá para saber.
+ */
+function idadeDoVolatil(root, sid) {
+  const arq = caminhoDoHandoff(root, sid);
+  const mtime = safe(() => statSync(arq).mtimeMs, null);
+  if (mtime === null) return null;
+  const nome = arq.split(/[\\/]/).pop().replace(/\.md$/, '');
+  const doHandoff = (p) => p.split(/[\\/]/).pop().startsWith(nome);
+  return edicoesDepoisDe(transcriptDaSessao(root, sid), mtime, doHandoff);
+}
+
+/** A partir de quantos turnos com edição depois do preenchimento o bloco volátil está velho. */
+const TURNOS_VOLATIL_VELHO = 1;
+
 function avisoDaFase1(root, sid, m, t, salvar) {
   const destino = caminhoDoHandoff(root, sid);
   // O "já avisei" vai ANTES de montar: o hook de `PostToolUse` roda a cada ferramenta, e montar
@@ -634,6 +668,7 @@ function montarPrompt(root, sid, t) {
   // divisão que o resto deste arquivo já faz — ela só não estava sendo aplicada aqui.
   const salvo = safe(() => readFileSync(caminhoDoHandoff(root, sid), 'utf8'), null);
   const doc = comVolatilDe(montar(root, sid, t), salvo);
+  const idade = blocoVolatilPreenchido(salvo) ? idadeDoVolatil(root, sid) : null;
   // Tira o cabeçalho e o bloco de métricas: quem cola quer o ESTADO, não o custo da sessão que
   // já acabou. O que sobra é o que a sessão nova precisa para não recomeçar do zero.
   //
@@ -673,7 +708,10 @@ function montarPrompt(root, sid, t) {
   const origem = meta && meta.session ? t('ho.promptOrigem', {
     sid: meta.session, quando: meta.created, branch: meta.branch, head: meta.head,
   }) : null;
-  return [t('ho.promptCabecalho'), '', ...(origem ? [origem, ''] : []), corpo, '', t('ho.promptRodape')].join('\n');
+  // Bloco velho vai assim mesmo (o que falhou continua verdade), mas avisado: quem lê o prompt
+  // é a sessão nova, que não tem como reescrevê-lo.
+  const velho = idade !== null && idade >= TURNOS_VOLATIL_VELHO ? t('ho.promptVelho', { n: idade }) : null;
+  return [t('ho.promptCabecalho'), '', ...(origem ? [origem, ''] : []), ...(velho ? [velho, ''] : []), corpo, '', t('ho.promptRodape')].join('\n');
 }
 
 /**
@@ -756,7 +794,13 @@ function respostasDoVolatil(doc) {
  */
 function montarCompactacao(root, sid, t) {
   const salvo = safe(() => readFileSync(caminhoDoHandoff(root, sid), 'utf8'), null);
-  const [feito, falhou, proximo, restricoes] = respostasDoVolatil(salvo);
+  const respostas = respostasDoVolatil(salvo);
+  // Bloco preenchido cedo numa sessão longa: "próximo passo" já feito há muitos turnos. As
+  // restrições do usuário seguem valendo; o resto sai, e o agente reescreve o próximo passo.
+  const idade = respostas.length ? idadeDoVolatil(root, sid) : null;
+  const velho = idade !== null && idade >= TURNOS_VOLATIL_VELHO;
+  const [feito, falhou, proximo] = velho ? [] : respostas;
+  const restricoes = respostas[3];
   const fatos = fatosDaSessao(transcriptDaSessao(root, sid));
   const arquivos = [];
   for (const { repo, arquivos: lista, simbolos } of arquivosDaSessao(root, sid)) {
@@ -779,7 +823,9 @@ function montarCompactacao(root, sid, t) {
   const foco = [t(codex ? 'ho.cpFocoCodex' : 'ho.cpFoco'), ...partes.map(([k, v]) => `${k}: ${v.replace(/\.$/, '')}.`)]
     .join(' ').slice(0, 2500);
   const linhas = [codex ? t('ho.cpCodex') : t('ho.cpClaude'), '', codex ? foco : `/compact ${foco}`];
-  if (!restricoes && !proximo) linhas.push('', t('ho.cpVazio', { arq: relPath(root, caminhoDoHandoff(root, sid)) }));
+  const arq = relPath(root, caminhoDoHandoff(root, sid));
+  if (velho) linhas.push('', t('ho.cpVelho', { arq, n: idade }));
+  else if (!restricoes && !proximo) linhas.push('', t('ho.cpVazio', { arq }));
   return linhas.join('\n');
 }
 
@@ -956,4 +1002,4 @@ if (isMain(import.meta.url)) {
 // Exportado para teste; o resto do módulo é CLI e hook.
 export { comandoDoPlugin, MAX_SPAN_ATRIBUIVEL, mapasRelevantes };
 // Para o `handoff-meio-turno.mjs`, que avisa no meio do turno com o mesmo texto e o mesmo estado.
-export { avisoDaFase1, LIMIAR_CONTEXTO };
+export { avisoDaFase1, avisoDaPrincipal, LIMIAR_CONTEXTO };

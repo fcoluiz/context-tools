@@ -8,6 +8,8 @@ reconstructed from git history.
 
 ## [Unreleased]
 
+## [2.19.0] — 2026-11-29
+
 ### Added
 
 - **The handoff signal is a versioned contract: `context-tools/handoff-signal@1`.** The JSON written

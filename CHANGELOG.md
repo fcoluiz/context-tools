@@ -8,6 +8,8 @@ reconstructed from git history.
 
 ## [Unreleased]
 
+## [2.18.6] — 2026-11-29
+
 ### Added
 
 - **`CONTEXT_TOOLS_HOST_CONTINUATION=1`: a host that continues on its own gets no fresh-session

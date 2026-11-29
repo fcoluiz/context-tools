@@ -1,0 +1,12 @@
+{
+  "schema": "context-tools/handoff-signal@1",
+  "version": 1,
+  "session": "4f1c9a2e-0b7d-4c3e-9a51-2d6f8e0c1b33",
+  "root": "/home/dev/project",
+  "handoff": "/home/dev/project/.claude/handoff-4f1c9a2e.md",
+  "prompt": "/home/dev/project/.claude/handoff-4f1c9a2e.prompt.md",
+  "context": 262000,
+  "filled": true,
+  "trigger": "auto",
+  "at": 1764400000000
+}

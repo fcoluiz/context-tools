@@ -66,15 +66,39 @@ export const modoSemUsuario = (env = process.env) => env.CONTEXT_TOOLS_HANDOFF_A
  */
 export const hostContinua = (env = process.env) => env.CONTEXT_TOOLS_HOST_CONTINUATION === '1';
 
+export const HANDOFF_SIGNAL_SCHEMA = 'context-tools/handoff-signal@1';
+export const GATILHOS_DO_SINAL = ['auto', 'prompt'];
+
+/**
+ * Erros do sinal contra `context-tools/handoff-signal@1` (docs/spec/handoff-signal.md); lista vazia
+ * quando vale. Em @1 os campos só crescem: quem lê ignora campo que não conhece.
+ */
+export function validarSinal(s) {
+  if (!s || typeof s !== 'object' || Array.isArray(s)) return ['signal: expected object'];
+  const e = [];
+  const texto = (k) => typeof s[k] === 'string' && s[k].length > 0;
+  if (s.schema !== HANDOFF_SIGNAL_SCHEMA) e.push(`schema: expected ${HANDOFF_SIGNAL_SCHEMA}`);
+  if (s.version !== 1) e.push('version: expected 1');
+  for (const k of ['session', 'root', 'handoff']) if (!texto(k)) e.push(`${k}: expected non-empty string`);
+  if (s.prompt !== null && !texto('prompt')) e.push('prompt: expected path or null');
+  if (s.context !== null && !(Number.isInteger(s.context) && s.context >= 0)) e.push('context: expected tokens or null');
+  if (typeof s.filled !== 'boolean') e.push('filled: expected boolean');
+  if (!GATILHOS_DO_SINAL.includes(s.trigger)) e.push(`trigger: expected ${GATILHOS_DO_SINAL.join('|')}`);
+  if (!(Number.isInteger(s.at) && s.at > 0)) e.push('at: expected ms since epoch');
+  return e;
+}
+
 /**
  * Sinal para quem orquestra: com `CONTEXT_TOOLS_HANDOFF_SIGNAL=<arquivo>`, o handoff pronto vira um
  * JSON nesse arquivo (sessão, pasta, caminhos do handoff e do prompt, contexto). Só caminhos e
- * números: o conteúdo fica no handoff. Devolve se gravou.
+ * números: o conteúdo fica no handoff. Contrato `context-tools/handoff-signal@1`;
+ * `trigger` padrão `auto` (sessão sem usuário). Devolve se gravou.
  */
 export function gravarSinal(dados, env = process.env) {
   const destino = env.CONTEXT_TOOLS_HANDOFF_SIGNAL;
   if (!destino) return false;
-  return safe(() => { writeFileSync(destino, JSON.stringify({ version: 1, ...dados, at: Date.now() })); return true; }, false);
+  const sinal = { schema: HANDOFF_SIGNAL_SCHEMA, version: 1, trigger: 'auto', ...dados, at: Date.now() };
+  return safe(() => { writeFileSync(destino, JSON.stringify(sinal)); return true; }, false);
 }
 
 export function sessionId() {

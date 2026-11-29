@@ -75,6 +75,12 @@ read code to answer a question gets one line suggesting you say "save this to co
 then records it in `ai-context/`. Each message is delivered once, even when the plugin and a
 standalone copy are both installed.
 
+Near the context limit the `Stop` hook offers to continue in a fresh session from a handoff. An
+orchestrator's **main session** never switches (it keeps receiving its child sessions' messages):
+when the orchestrator has registered the session as an active main one (`orquestrador/sessoes/<id>.json`
+in the Claude config folder, valid for 7 days), the hook only says to compact — the orchestrator
+compacts on its own past its limit — and writes no resume prompt. Without that file nothing changes.
+
 ## Install or update
 
 One command, nothing to answer. It installs context-tools for **both agents** (Claude Code and

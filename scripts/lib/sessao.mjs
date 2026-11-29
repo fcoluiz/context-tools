@@ -338,6 +338,42 @@ export function fatosDaSessao(caminho) {
 }
 
 /**
+ * Quantos turnos com edição de arquivo o transcript tem DEPOIS de `desdeMs`, sem contar os
+ * arquivos que `ignorar(caminho)` aceita (o próprio handoff). Turno = mensagem do assistente
+ * (`message.id`): o Claude grava cada bloco de uma resposta numa linha, com o mesmo id.
+ *
+ * Transcript sem `timestamp` (formato antigo ou de outro host): conta depois da ÚLTIMA edição
+ * de um arquivo ignorado, que é o preenchimento. Sem nenhuma das duas âncoras, `null`: sem
+ * como saber, ninguém declara o bloco velho.
+ */
+export function edicoesDepoisDe(caminho, desdeMs, ignorar = () => false) {
+  const bruto = caminho && safe(() => readFileSync(caminho, 'utf8'), null);
+  if (!bruto) return null;
+  const edicoes = [];
+  let ancora = -1;
+  let comHora = false;
+  for (const linha of bruto.split('\n')) {
+    if (!linha.trim()) continue;
+    const o = safe(() => JSON.parse(linha), null);
+    if (!o || o.type !== 'assistant' || !Array.isArray(o.message && o.message.content)) continue;
+    const quando = o.timestamp ? Date.parse(o.timestamp) : NaN;
+    if (Number.isFinite(quando)) comHora = true;
+    for (const c of o.message.content) {
+      if (!c || !FERRAMENTAS_DE_EDICAO.has(c.name)) continue;
+      const entrada = c.input || {};
+      const arq = String(entrada.file_path || entrada.notebook_path || entrada.path || '');
+      if (ignorar(arq)) ancora = edicoes.length;
+      else edicoes.push({ id: o.message.id || o.uuid || edicoes.length, quando });
+    }
+  }
+  let depois;
+  if (comHora && Number.isFinite(desdeMs)) depois = edicoes.filter((e) => e.quando > desdeMs);
+  else if (ancora >= 0) depois = edicoes.slice(ancora);
+  else return null;
+  return new Set(depois.map((e) => e.id)).size;
+}
+
+/**
  * Transcripts do projeto, do mais recente para o mais antigo, exceto o da sessão atual.
  *
  * Ordena por mtime e não por nome: o nome é um UUID, que não ordena por nada. Excluir a sessão

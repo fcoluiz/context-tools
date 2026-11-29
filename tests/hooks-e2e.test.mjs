@@ -7,7 +7,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, appendFileSync, readFileSync, existsSync, utimesSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, appendFileSync, readFileSync, existsSync, utimesSync, statSync, readdirSync } from 'node:fs';
 import { spawn, spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -1801,6 +1801,105 @@ test('E2E: "compactar" entrega um /compact com restrição, erro exato e arquivo
     assert.doesNotMatch(codex.stdout, /^\/compact /m);
     assert.match(codex.stdout, /nunca commitar com --no-verify/);
   } finally { s.limpar(); }
+});
+
+test('E2E: bloco volátil velho sai do --compactar (fica a restrição) e é avisado no --prompt', async () => {
+  // Preenchido cedo numa sessão longa, o "próximo passo" já foi feito há muitos turnos. A régua é
+  // o mtime do handoff contra o timestamp das edições do transcript.
+  const s = sessaoComOferta('sessao-velha');
+  try {
+    writeFileSync(s.doc, readFileSync(s.doc, 'utf8').replace(/^(- \*\*[^\n]+\*\*)[ \t]*$(?![\s\S]*^- \*\*)/m, '$1 nunca commitar com --no-verify'));
+    const recente = s.handoff(['--compactar']);
+    assert.equal(recente.status, 0, recente.stderr);
+    assert.match(recente.stdout, /faltava o teste do parser/, 'recente: o volátil entra inteiro');
+    assert.doesNotMatch(recente.stdout, /turn\(s\) with edits/);
+
+    // Depois do preenchimento: um turno editando outro arquivo (dois blocos, mesmo id) e uma
+    // edição do próprio handoff, que não conta.
+    const depois = new Date(statSync(s.doc).mtimeMs + 60000).toISOString();
+    const edicao = (id, arq) => JSON.stringify({
+      type: 'assistant', timestamp: depois,
+      message: { id, content: [{ type: 'tool_use', name: 'Edit', input: { file_path: arq } }] },
+    });
+    appendFileSync(join(s.env.CONTEXT_TOOLS_TRANSCRIPTS, 'sessao-velha.jsonl'),
+      [edicao('m1', join(s.raiz, 'src', 'b.js')), edicao('m1', join(s.raiz, 'src', 'c.js')), edicao('m2', s.doc)].join('\n') + '\n');
+
+    const velho = s.handoff(['--compactar']);
+    assert.equal(velho.status, 0, velho.stderr);
+    assert.doesNotMatch(velho.stdout, /faltava o teste do parser/, 'velho: feito/falhou/próximo saem');
+    assert.match(velho.stdout, /do not undo: nunca commitar com --no-verify/, 'a restrição fica');
+    assert.match(velho.stdout, /filled 1 turn\(s\) with edits ago/);
+    assert.match(velho.stdout, /rewrite the next step/);
+    assert.doesNotMatch(velho.stdout, /are blank/, 'não é o aviso de bloco em branco');
+
+    const prompt = s.handoff(['--prompt']);
+    assert.equal(prompt.status, 0, prompt.stderr);
+    assert.match(prompt.stdout, /written 1 turn\(s\) with edits before this prompt/);
+    assert.match(prompt.stdout, /faltava o teste do parser/, 'o prompt mantém o bloco, avisado');
+
+    // Sem timestamp no transcript, a âncora é a última edição do handoff no próprio transcript.
+    const { edicoesDepoisDe } = await import('../scripts/lib/sessao.mjs');
+    const semHora = join(s.env.CONTEXT_TOOLS_TRANSCRIPTS, 'sem-hora.jsonl');
+    const linha = (id, arq) => JSON.stringify({ type: 'assistant', message: { id, content: [{ type: 'tool_use', name: 'Write', input: { file_path: arq } }] } });
+    const ehHandoff = (p) => p.endsWith('handoff-x.md');
+    writeFileSync(semHora, [linha('a', 'src/a.js'), linha('b', '.claude/handoff-x.md'), linha('c', 'src/a.js'), linha('d', 'src/b.js')].join('\n'));
+    assert.equal(edicoesDepoisDe(semHora, Date.now(), ehHandoff), 2);
+    writeFileSync(semHora, linha('a', 'src/a.js'));
+    assert.equal(edicoesDepoisDe(semHora, Date.now(), ehHandoff), null, 'sem âncora: não sabe, não declara velho');
+  } finally { s.limpar(); }
+});
+
+test('E2E: principal ativa do orquestrador não recebe oferta de sessão nova, só a de compactar', () => {
+  // A principal não troca de sessão: compacta, para seguir recebendo as filhas. O registro dela
+  // vale por 7 dias; sem ele, ou vencido, nada muda.
+  const raiz = repo({ comMapa: false, comMudanca: true });
+  const transcritos = mkdtempSync(join(tmpdir(), 'ctx-transc-'));
+  const config = mkdtempSync(join(tmpdir(), 'ctx-claude-config-'));
+  const sessoes = join(config, 'orquestrador', 'sessoes');
+  mkdirSync(sessoes, { recursive: true });
+  const uso = (n) => JSON.stringify({
+    type: 'assistant', timestamp: new Date(17e11 + n * 60000).toISOString(),
+    message: { usage: { cache_read_input_tokens: 260000, cache_creation_input_tokens: 100 } },
+  });
+  const sessao = (sid, at) => {
+    writeFileSync(join(transcritos, `${sid}.jsonl`), Array.from({ length: 40 }, (_, i) => uso(i)).join('\n') + '\n');
+    if (at !== undefined) writeFileSync(join(sessoes, `${sid}.json`), JSON.stringify({ at }));
+    const env = { CLAUDE_CODE_SESSION_ID: sid, CONTEXT_TOOLS_TRANSCRIPTS: transcritos, CLAUDE_CONFIG_DIR: config };
+    return {
+      stop: () => rodar('handoff.mjs', ['--stop-report', `--root=${raiz}`], raiz, env),
+      meio: () => rodar('handoff-meio-turno.mjs', [`--root=${raiz}`], raiz, env),
+      lembrete: () => rodar('handoff-lembrete.mjs', [`--root=${raiz}`], raiz, env),
+    };
+  };
+  const texto = (r) => (r.stdout.trim() ? JSON.parse(r.stdout).hookSpecificOutput.additionalContext : '');
+  const estado = () => JSON.parse(readFileSync(join(raiz, '.claude', '.handoff-aviso.json'), 'utf8'));
+  try {
+    const p = sessao('principal-ativa', Date.now() - 3600000);
+    const r = p.stop();
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(texto(r), /active orchestrator main session/);
+    assert.match(texto(r), /compacts automatically/);
+    assert.doesNotMatch(texto(r), /AskUserQuestion|Handoff ready|fill in the four/);
+    assert.equal(estado()['principal-ativa'].resposta, 'principal');
+    assert.equal(texto(p.stop()), '', 'avisa uma vez só');
+    assert.equal(p.lembrete().stdout.trim(), '', 'sem lembrete');
+    assert.ok(!readdirSync(join(raiz, '.claude')).some((f) => f.endsWith('.prompt.md')), 'sem .prompt.md');
+
+    const meio = sessao('principal-meio', Date.now());
+    const m = meio.meio();
+    assert.equal(m.status, 0, m.stderr);
+    assert.match(texto(m), /active orchestrator main session/);
+    assert.doesNotMatch(texto(m), /AskUserQuestion/);
+
+    for (const [sid, at] of [['sem-registro', undefined], ['registro-vencido', Date.now() - 8 * 24 * 3600000]]) {
+      const r2 = sessao(sid, at).stop();
+      assert.equal(r2.status, 0, r2.stderr);
+      assert.match(texto(r2), /Session at \d+k tokens/, `${sid}: fluxo normal`);
+      assert.doesNotMatch(texto(r2), /orchestrator main session/, `${sid}: não é principal`);
+    }
+  } finally {
+    for (const d of [raiz, transcritos, config]) rmSync(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  }
 });
 
 test('E2E: SessionStart apaga handoffs gerados com mais de 7 dias, e só os gerados', () => {

@@ -278,6 +278,13 @@ records the answer with `handoff.mjs --resposta=sim|nao|compactar --sessao=<id>`
 dropped like the request above, the `UserPromptSubmit` hook repeats it **once** while there is no
 answer.
 
+**Orchestrator main sessions get no offer.** A main session of an orchestrator compacts instead of
+switching, so it keeps receiving its child sessions' messages. When
+`${CLAUDE_CONFIG_DIR:-~/.claude}/orquestrador/sessoes/<session id>.json` exists with `at` (epoch ms)
+less than 7 days old, the `Stop` and mid-turn hooks emit only the compaction guidance, once: no
+fresh-session question, no `.prompt.md`, no reminder. The file is read directly, without requiring
+the orchestrator to be installed; without it, or with it expired, nothing changes.
+
 **Compacting instead of splitting.** `handoff.mjs --compactar` (and the `compactar` answer) prints a
 ready `/compact <what to keep>` for whoever prefers to stay in the same session. It is **not**
 cheaper than splitting: `/compact` pays one more call that reads the whole context, right when it is
@@ -286,6 +293,11 @@ summary tends to lose exactly what cannot be rebuilt: exact paths, the literal e
 constraint the user said once. The instruction carries what the handoff already knows — the
 user's constraints and the next step from the volatile block (when filled), the latest exact
 errors from the transcript, files and symbols touched, and what was tried — constraints first.
+If the block is **stale** — some turn edited a file after the handoff was last written (its mtime
+against the transcript timestamps; without timestamps, against the last edit of the handoff in the
+transcript) — what was done, what failed and the next step are left out, the constraints stay, and
+a line asks the agent to rewrite the next step from the current state before compacting. The resume
+prompt keeps the block but says how many turns with edits it is behind.
 Only the user can type `/compact`. Codex's `/compact` takes no instruction, so there the same text
 is printed to send as the next message after compacting, which enters the new context whole.
 

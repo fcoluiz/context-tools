@@ -8,6 +8,20 @@ reconstructed from git history.
 
 ## [Unreleased]
 
+### Fixed
+
+- **`--compactar` no longer carries a stale "next step".** The volatile block of the handoff is
+  filled early; in a long session its next step had been done many turns before. When a turn edited
+  a file after the handoff was last written (its mtime against the transcript timestamps, or the
+  last edit of the handoff in the transcript), the compaction instruction leaves out what was done,
+  what failed and the next step, keeps the user's constraints, and asks the agent to rewrite the
+  next step from the current state first. The resume prompt keeps the block with a warning of how
+  many turns with edits it is behind.
+- **An orchestrator's main session is no longer offered a fresh session.** It compacts instead, to
+  keep receiving its child sessions' messages. When `orquestrador/sessoes/<session id>.json` in the
+  Claude config folder has `at` less than 7 days old, the `Stop` and mid-turn hooks emit only the
+  compaction guidance, once, with no `.prompt.md` and no reminder. Without the file nothing changes.
+
 ## [2.18.4] — 2026-11-28
 
 ### Fixed

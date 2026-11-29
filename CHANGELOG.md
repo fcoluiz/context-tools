@@ -8,6 +8,15 @@ reconstructed from git history.
 
 ## [Unreleased]
 
+### Added
+
+- **The handoff signal is a versioned contract: `context-tools/handoff-signal@1`.** The JSON written
+  to `CONTEXT_TOOLS_HANDOFF_SIGNAL` now carries `schema` and `trigger` next to the existing fields
+  (`version` stays 1), is specified in `docs/spec/handoff-signal.md` and locked by
+  `tests/handoff-signal.test.mjs`. A host that continues on its own (`CONTEXT_TOOLS_HOST_CONTINUATION=1`)
+  and sets the signal file now gets it from `handoff.mjs --prompt` too (`trigger: "prompt"`), with
+  the resume prompt saved next to the handoff. Without the signal variable nothing changes.
+
 ## [2.18.6] — 2026-11-29
 
 ### Added

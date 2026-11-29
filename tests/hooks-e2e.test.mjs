@@ -14,6 +14,7 @@ import { tmpdir } from 'node:os';
 import { localPath } from './paths.mjs';
 import { vereditoDaDivisao, economiaEstimada, pastaDeTranscripts, metricasDaSessao } from '../scripts/lib/sessao.mjs';
 import { comandoDoPlugin, LIMIAR_CONTEXTO } from '../scripts/handoff.mjs';
+import { validarSinal } from '../scripts/lib/handoff-estado.mjs';
 import { LIMIAR as LIMIAR_MEIO_TURNO } from '../scripts/handoff-meio-turno.mjs';
 import { fingerprintSourcesInRoot } from '../scripts/lib/source-fingerprints.mjs';
 import { fingerprintSourcesInRoots } from '../scripts/lib/source-fingerprints.mjs';
@@ -1921,6 +1922,7 @@ test('E2E: CONTEXT_TOOLS_HOST_CONTINUATION=1 cala a oferta de sessão nova; o ha
       meio: () => rodar('handoff-meio-turno.mjs', [`--root=${raiz}`], raiz, env),
       lembrete: () => rodar('handoff-lembrete.mjs', [`--root=${raiz}`], raiz, env),
       prompt: () => rodar('handoff.mjs', ['--prompt', `--root=${raiz}`], raiz, env),
+      salvar: () => rodar('handoff.mjs', ['--salvar', `--root=${raiz}`], raiz, env),
     };
   };
   const texto = (r) => (r.stdout.trim() ? JSON.parse(r.stdout).hookSpecificOutput.additionalContext : '');
@@ -1942,6 +1944,30 @@ test('E2E: CONTEXT_TOOLS_HOST_CONTINUATION=1 cala a oferta de sessão nova; o ha
     assert.equal(p.status, 0, p.stderr);
     assert.match(p.stdout, /Continuing work from a previous session/);
     assert.match(p.stdout, /Origin: session `host-corta`/);
+    assert.ok(semPrompt(), 'sem CONTEXT_TOOLS_HANDOFF_SIGNAL, --prompt só imprime');
+
+    // Com o sinal pedido pelo host, o --prompt do corte salva o prompt e grava handoff-signal@1.
+    const sinal = join(transcritos, 'sinal-host.json');
+    const hs = sessao('host-sinal', { CONTEXT_TOOLS_HOST_CONTINUATION: '1', CONTEXT_TOOLS_HANDOFF_SIGNAL: sinal });
+    assert.equal(hs.salvar().status, 0);
+    writeFileSync(doc('host-sinal'), (readFileSync(doc('host-sinal'), 'utf8')).replace(/^(- \*\*.+?\*\*)\s*$/m, '$1 faltava o parser'));
+    const ps = hs.prompt();
+    assert.equal(ps.status, 0, ps.stderr);
+    const s = JSON.parse(readFileSync(sinal, 'utf8'));
+    assert.deepEqual(validarSinal(s), []);
+    assert.equal(s.trigger, 'prompt');
+    assert.equal(s.session, 'host-sinal');
+    assert.equal(s.root, raiz);
+    assert.equal(s.handoff, doc('host-sinal'));
+    assert.equal(s.filled, true);
+    assert.ok(s.context >= 200000);
+    assert.equal(readFileSync(s.prompt, 'utf8').trim(), ps.stdout.trim(), 'o arquivo do prompt é a mesma saída');
+    assert.doesNotMatch(readFileSync(sinal, 'utf8'), /faltava o parser/, 'o sinal leva caminhos e números, não o conteúdo');
+    // Sinal sem host: --prompt não grava nada.
+    const sinal2 = join(transcritos, 'sinal-sem-host.json');
+    rmSync(s.prompt);
+    assert.equal(sessao('host-nao', { CONTEXT_TOOLS_HANDOFF_SIGNAL: sinal2 }).prompt().status, 0);
+    assert.ok(!existsSync(sinal2) && semPrompt(), 'sem HOST_CONTINUATION=1, --prompt só imprime');
 
     const meio = sessao('host-meio', { CONTEXT_TOOLS_HOST_CONTINUATION: '1' }).meio();
     assert.equal(meio.status, 0, meio.stderr);
@@ -2294,6 +2320,11 @@ test('E2E: sessão sem usuário — limiar configurável, bloqueia UMA vez para 
     assert.doesNotMatch(f2.stdout, /"decision"/, 'bloqueia no máximo uma vez');
     const s = JSON.parse(readFileSync(sinal, 'utf8'));
     assert.equal(s.version, 1);
+    assert.deepEqual(validarSinal(s), [], 'o sinal segue handoff-signal@1');
+    assert.equal(s.trigger, 'auto');
+    assert.equal(s.root, raiz);
+    assert.equal(s.handoff, doc);
+    assert.ok(Math.abs(Date.now() - s.at) < 60000);
     assert.equal(s.session, sid);
     assert.equal(s.filled, true);
     assert.ok(s.context >= 200000);

@@ -422,6 +422,26 @@ function stopSemUsuario(root, sid, m, t, evento = {}) {
   if (!sinal && salvo) gravarPendente(root, { origem: sid, em: Date.now() });
 }
 
+/**
+ * Host que corta a sessão sozinho (`CONTEXT_TOOLS_HOST_CONTINUATION=1`) e pediu o sinal
+ * (`CONTEXT_TOOLS_HANDOFF_SIGNAL`): o `--prompt` que o agente roda no corte também salva o prompt
+ * de retomada e grava o sinal com `trigger: 'prompt'`, para o host ler caminhos em vez de depender
+ * de o agente copiar a saída. Sem as duas variáveis, `--prompt` só imprime, como sempre.
+ */
+function sinalizarPromptDoHost(root, sid, prompt) {
+  if (!hostContinua() || !process.env.CONTEXT_TOOLS_HANDOFF_SIGNAL || !sid) return;
+  const destino = caminhoDoHandoff(root, sid);
+  const pArq = destino.replace(/\.md$/, '.prompt.md');
+  const salvo = safe(() => { mkdirSync(stateDir(root), { recursive: true }); writeFileSync(pArq, prompt); return true; }, false);
+  const m = metricasDaSessao(transcriptDaSessao(root, sid));
+  gravarSinal({
+    session: sid, root, handoff: destino, prompt: salvo ? pArq : null,
+    context: m ? m.contexto : null,
+    filled: blocoVolatilPreenchido(safe(() => readFileSync(destino, 'utf8'), null)),
+    trigger: 'prompt',
+  });
+}
+
 /** Teto do texto que a mensagem final leva para o handoff. */
 const MAX_RESPOSTA_FINAL = 4000;
 
@@ -984,7 +1004,12 @@ async function main() {
   };
   const sid = valor('--sessao') || sessionId();
 
-  if (args.includes('--prompt')) { console.log(montarPrompt(root, sid, t)); return; }
+  if (args.includes('--prompt')) {
+    const prompt = montarPrompt(root, sid, t);
+    console.log(prompt);
+    sinalizarPromptDoHost(root, sid, prompt);
+    return;
+  }
   if (args.includes('--compactar') || args.includes('--compact')) { console.log(montarCompactacao(root, sid, t)); return; }
   if (valor('--resposta') !== undefined) { responder(root, sid, valor('--resposta'), t); return; }
   if (valor('--retomar') !== undefined) { retomar(root, valor('--retomar'), t); return; }

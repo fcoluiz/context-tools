@@ -215,7 +215,8 @@ terminar o passo atual, preencher o bloco e encerrar o turno. O hook de `Stop` e
 do turno **uma vez** para o agente preencher (sem bloquear, o turno de `claude -p` simplesmente
 acaba) e, no `Stop` seguinte, preenchido ou não, grava o prompt de retomada. Com
 `CONTEXT_TOOLS_HANDOFF_SIGNAL=<arquivo>` ele grava ali um JSON para o orquestrador (`session`,
-`root`, `handoff`, `prompt`, `context`, `filled`: caminhos e números, não o conteúdo); sem ele, a
+`root`, `handoff`, `prompt`, `context`, `filled`: caminhos e números, não o conteúdo; contrato
+versionado `context-tools/handoff-signal@1`, em [spec/handoff-signal.md](spec/handoff-signal.md)); sem ele, a
 retomada fica pendente e a próxima sessão aberta naquela pasta a carrega sozinha. Vale também no
 Codex, onde é o único caso com aviso de contexto no `Stop`. Um agente que não consegue editar o
 arquivo do handoff (sandbox só de leitura, ou uma pasta de estado que as permissões dele protegem) é
@@ -276,7 +277,10 @@ ambiente das sessões. O `Stop` e o hook de meio de turno emitem então uma linh
 (tamanho do contexto, multiplicador de custo e que o host cuida da continuação): sem pergunta de
 sessão nova, sem `.prompt.md`, sem lembrete. O handoff em si continua funcionando, porque o host pede
 o handoff à sessão na hora do corte: `handoff.mjs`, `--prompt` (cujo texto traz a sessão de origem),
-`--compactar` e o preenchimento do bloco volátil quando pedido. Ausente ou com outro valor, nada muda;
+`--compactar` e o preenchimento do bloco volátil quando pedido. Se o host também passa
+`CONTEXT_TOOLS_HANDOFF_SIGNAL=<arquivo>`, o `--prompt` salva o prompt de retomada ao lado do handoff e
+grava ali o sinal com `trigger: "prompt"`, para o host ler caminhos em vez de depender de o agente
+copiar a saída. Ausente ou com outro valor, nada muda;
 a sessão principal ativa de orquestrador mantém a regra dela, que tem precedência, e a sessão sem
 usuário (`CONTEXT_TOOLS_HANDOFF_AUTO=1`) mantém o fluxo dela. Não confundir com `CONTEXT_TOOLS_HOST`
 (`claude`/`codex`).

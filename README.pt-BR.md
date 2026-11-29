@@ -77,6 +77,12 @@ que só leu código para responder uma pergunta recebe uma linha sugerindo dizer
 contexto"; o agente então registra em `ai-context/`. Cada mensagem chega uma vez só, mesmo com o
 plugin e uma cópia standalone instalados juntos.
 
+Perto do limite de contexto, o `Stop` oferece continuar numa sessão nova a partir de um handoff. A
+**sessão principal** de um orquestrador nunca troca (segue recebendo as mensagens das filhas): quando
+o orquestrador registrou a sessão como principal ativa (`orquestrador/sessoes/<id>.json` na pasta de
+configuração do Claude, válido por 7 dias), o hook só orienta a compactar — o orquestrador compacta
+sozinho ao passar do limite — e não grava prompt de retomada. Sem esse arquivo, nada muda.
+
 ## Instalar ou atualizar
 
 Um comando, sem nada para responder. Ele instala o context-tools para **os dois agentes** (Claude

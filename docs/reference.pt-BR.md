@@ -263,6 +263,13 @@ usuário, com UMA pergunta de múltipla escolha, sozinha — "Nova sessão a par
 registra a resposta com `handoff.mjs --resposta=sim|nao|compactar --sessao=<id>`. Se essa oferta se
 perder como o pedido acima, o `UserPromptSubmit` a repete **uma vez** enquanto não houver resposta.
 
+**Sessão principal de orquestrador não recebe oferta.** A principal de um orquestrador compacta em
+vez de trocar de sessão, para seguir recebendo as mensagens das filhas. Quando
+`${CLAUDE_CONFIG_DIR:-~/.claude}/orquestrador/sessoes/<id da sessão>.json` existe com `at` (epoch ms)
+de menos de 7 dias, o `Stop` e o hook de meio de turno emitem só a orientação de compactar, uma vez:
+sem pergunta de sessão nova, sem `.prompt.md`, sem lembrete. O arquivo é lido direto, sem exigir o
+orquestrador instalado; sem ele, ou vencido, nada muda.
+
 **Compactar em vez de dividir.** `handoff.mjs --compactar` (e a resposta `compactar`) imprime um
 `/compact <o que manter>` pronto, para quem prefere seguir na mesma sessão. **Não** é mais barato
 que dividir: o `/compact` paga uma chamada a mais que lê o contexto inteiro, justo quando ele está
@@ -270,7 +277,12 @@ maior, e o resumo ainda perde detalhe; a sessão nova começa pequena. O resumo 
 costuma perder justamente o que não dá para reconstruir: o caminho exato, a mensagem de erro literal
 e a restrição que o usuário disse uma vez. A instrução leva o que o handoff já sabe — as restrições
 do usuário e o próximo passo do bloco volátil (quando preenchido), os erros exatos mais recentes do
-transcript, arquivos e símbolos tocados e o que foi tentado —, com as restrições na frente. Só o
+transcript, arquivos e símbolos tocados e o que foi tentado —, com as restrições na frente. Se o
+bloco estiver **velho** — algum turno editou arquivo depois da última gravação do handoff (o mtime
+dele contra os timestamps do transcript; sem timestamp, contra a última edição do handoff no
+transcript) —, o que foi feito, o que falhou e o próximo passo ficam de fora, as restrições ficam, e
+uma linha pede ao agente que reescreva o próximo passo a partir do estado atual antes de compactar.
+O prompt de retomada mantém o bloco, avisando quantos turnos com edição ele está atrás. Só o
 usuário consegue digitar `/compact`. O `/compact` do Codex não recebe instrução, então ali o mesmo
 texto sai para ser enviado como a mensagem seguinte à compactação, que entra inteira no contexto novo.
 

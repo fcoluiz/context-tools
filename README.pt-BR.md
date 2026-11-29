@@ -82,6 +82,8 @@ Perto do limite de contexto, o `Stop` oferece continuar numa sessão nova a part
 o orquestrador registrou a sessão como principal ativa (`orquestrador/sessoes/<id>.json` na pasta de
 configuração do Claude, válido por 7 dias), o hook só orienta a compactar — o orquestrador compacta
 sozinho ao passar do limite — e não grava prompt de retomada. Sem esse arquivo, nada muda.
+Um host que abre a sessão nova por conta própria passa `CONTEXT_TOOLS_HOST_CONTINUATION=1`: aí também
+não há oferta, só uma linha de custo, e o handoff segue disponível para o host pedir.
 
 ## Instalar ou atualizar
 

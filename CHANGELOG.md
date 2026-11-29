@@ -8,6 +8,8 @@ reconstructed from git history.
 
 ## [Unreleased]
 
+## [2.18.5] — 2026-11-28
+
 ### Fixed
 
 - **`--compactar` no longer carries a stale "next step".** The volatile block of the handoff is

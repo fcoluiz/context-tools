@@ -270,6 +270,17 @@ de menos de 7 dias, o `Stop` e o hook de meio de turno emitem só a orientação
 sem pergunta de sessão nova, sem `.prompt.md`, sem lembrete. O arquivo é lido direto, sem exigir o
 orquestrador instalado; sem ele, ou vencido, nada muda.
 
+**Host que continua sozinho também não recebe oferta.** Um host que abre a sessão nova por conta
+própria quando uma sessão passa de um limite de contexto passa `CONTEXT_TOOLS_HOST_CONTINUATION=1` no
+ambiente das sessões. O `Stop` e o hook de meio de turno emitem então uma linha curta, uma vez
+(tamanho do contexto, multiplicador de custo e que o host cuida da continuação): sem pergunta de
+sessão nova, sem `.prompt.md`, sem lembrete. O handoff em si continua funcionando, porque o host pede
+o handoff à sessão na hora do corte: `handoff.mjs`, `--prompt` (cujo texto traz a sessão de origem),
+`--compactar` e o preenchimento do bloco volátil quando pedido. Ausente ou com outro valor, nada muda;
+a sessão principal ativa de orquestrador mantém a regra dela, que tem precedência, e a sessão sem
+usuário (`CONTEXT_TOOLS_HANDOFF_AUTO=1`) mantém o fluxo dela. Não confundir com `CONTEXT_TOOLS_HOST`
+(`claude`/`codex`).
+
 **Compactar em vez de dividir.** `handoff.mjs --compactar` (e a resposta `compactar`) imprime um
 `/compact <o que manter>` pronto, para quem prefere seguir na mesma sessão. **Não** é mais barato
 que dividir: o `/compact` paga uma chamada a mais que lê o contexto inteiro, justo quando ele está

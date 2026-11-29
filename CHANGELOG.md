@@ -8,6 +8,16 @@ reconstructed from git history.
 
 ## [Unreleased]
 
+### Added
+
+- **`CONTEXT_TOOLS_HOST_CONTINUATION=1`: a host that continues on its own gets no fresh-session
+  offer.** A host that opens the new session by itself when a session crosses a context limit sets
+  this variable in the environment of its sessions. The `Stop` and mid-turn hooks then emit one
+  short cost line, once, with no fresh-session question, no `.prompt.md` and no reminder; the
+  handoff (`--prompt`, which names the origin session, `--compactar`, the volatile block) keeps
+  working for the host to request at the cut. Unset or any other value changes nothing; the
+  orchestrator main-session rule still takes precedence.
+
 ## [2.18.5] — 2026-11-28
 
 ### Fixed

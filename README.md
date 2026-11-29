@@ -80,6 +80,8 @@ orchestrator's **main session** never switches (it keeps receiving its child ses
 when the orchestrator has registered the session as an active main one (`orquestrador/sessoes/<id>.json`
 in the Claude config folder, valid for 7 days), the hook only says to compact — the orchestrator
 compacts on its own past its limit — and writes no resume prompt. Without that file nothing changes.
+A host that opens the new session on its own sets `CONTEXT_TOOLS_HOST_CONTINUATION=1`: then there is
+no offer either, only a one-line cost notice, and the handoff stays available for the host to request.
 
 ## Install or update
 

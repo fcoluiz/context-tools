@@ -41,7 +41,7 @@ import {
   sessionId, caminhoDoHandoff, estadoDoAviso, blocoVolatilPreenchido, lerPendente, gravarPendente,
   LIMIAR_PADRAO, limiarDeContexto, modoSemUsuario, gravarSinal,
   consumirHandoff, jaConsumidoPor, origemPorPrefixo, limparHandoffsAntigos, comandoDoHandoff,
-  DIAS_RETENCAO, JANELA_AUTO_MS, principalDoOrquestrador,
+  DIAS_RETENCAO, JANELA_AUTO_MS, principalDoOrquestrador, hostContinua,
 } from './lib/handoff-estado.mjs';
 import { bareName, parseFile } from './symbols.mjs';
 import {
@@ -332,6 +332,9 @@ function stopReport(root, t, evento = {}) {
   // em disco, nem lembrete. `resposta` marcada cala o resto deste fluxo e o `handoff-lembrete.mjs`.
   const principal = avisoDaPrincipal(root, sid, m, t, estado, salvar);
   if (principal !== null) { if (principal) emitir(principal); return; }
+  // Host que abre a sessão nova sozinho: uma linha de custo e mais nada (nem oferta, nem `.prompt.md`).
+  const host = avisoDoHost(root, sid, m, t, estado, salvar);
+  if (host !== null) { if (host) emitir(host); return; }
 
   // ---- FASE 2: o prompt, quando ele finalmente vale alguma coisa ------------------------
   //
@@ -484,6 +487,18 @@ function avisoDaPrincipal(root, sid, m, t, estado, salvar) {
   if (estado && estado.resposta) return '';
   salvar({ ...(estado || {}), aviso: (estado && estado.aviso) || Date.now(), resposta: 'principal' });
   return t('ses.principal', { ctx: Math.round(m.contexto / 1000), cmd: comandoDoHandoff(root, sid) });
+}
+
+/**
+ * `null` quando o host não cuida da continuação (`CONTEXT_TOOLS_HOST_CONTINUATION` diferente de
+ * `1`); senão a linha curta de custo, UMA vez, ou `''` quando já saiu. `resposta: 'host'` cala a
+ * fase 2 e o `handoff-lembrete.mjs`, como na principal do orquestrador.
+ */
+function avisoDoHost(root, sid, m, t, estado, salvar) {
+  if (!hostContinua()) return null;
+  if (estado && estado.resposta) return '';
+  salvar({ ...(estado || {}), aviso: (estado && estado.aviso) || Date.now(), resposta: 'host' });
+  return t('ses.host', { ctx: Math.round(m.contexto / 1000), mult: multiplicadorDeCusto(m.contexto).toFixed(1) });
 }
 
 /**
@@ -1002,4 +1017,4 @@ if (isMain(import.meta.url)) {
 // Exportado para teste; o resto do módulo é CLI e hook.
 export { comandoDoPlugin, MAX_SPAN_ATRIBUIVEL, mapasRelevantes };
 // Para o `handoff-meio-turno.mjs`, que avisa no meio do turno com o mesmo texto e o mesmo estado.
-export { avisoDaFase1, avisoDaPrincipal, LIMIAR_CONTEXTO };
+export { avisoDaFase1, avisoDaPrincipal, avisoDoHost, LIMIAR_CONTEXTO };

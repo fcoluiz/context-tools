@@ -285,6 +285,17 @@ less than 7 days old, the `Stop` and mid-turn hooks emit only the compaction gui
 fresh-session question, no `.prompt.md`, no reminder. The file is read directly, without requiring
 the orchestrator to be installed; without it, or with it expired, nothing changes.
 
+**A host that continues on its own gets no offer either.** A host that opens the new session by
+itself when a session crosses a context limit sets `CONTEXT_TOOLS_HOST_CONTINUATION=1` in the
+environment of its sessions. The `Stop` and mid-turn hooks then emit one short line, once (context
+size, cost multiplier, and that the host handles continuation): no fresh-session question, no
+`.prompt.md`, no reminder. The handoff itself keeps working, because the host asks the session for
+it at the cut: `handoff.mjs`, `--prompt` (whose text names the origin session), `--compactar`, and
+filling in the volatile block when asked. Unset or any other value keeps the usual behavior; an
+active orchestrator main session keeps its own rule, which takes precedence, and an unattended
+session (`CONTEXT_TOOLS_HANDOFF_AUTO=1`) keeps its flow. Not to be confused with `CONTEXT_TOOLS_HOST`
+(`claude`/`codex`).
+
 **Compacting instead of splitting.** `handoff.mjs --compactar` (and the `compactar` answer) prints a
 ready `/compact <what to keep>` for whoever prefers to stay in the same session. It is **not**
 cheaper than splitting: `/compact` pays one more call that reads the whole context, right when it is

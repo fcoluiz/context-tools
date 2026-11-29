@@ -44,7 +44,9 @@ async function main() {
   if (!m) return;
   const t = makeT(detectLang(loadConfig(root)));
   // Principal do orquestrador: só a orientação de compactar, sem perguntar por sessão nova.
-  const principal = modoSemUsuario() ? null : handoff.avisoDaPrincipal(root, sid, m, t, estado, salvar);
+  // Host que abre a sessão nova sozinho: a mesma linha curta do `Stop`, sem pedir para interromper.
+  const principal = modoSemUsuario() ? null
+    : handoff.avisoDaPrincipal(root, sid, m, t, estado, salvar) ?? handoff.avisoDoHost(root, sid, m, t, estado, salvar);
   const linhas = principal !== null ? [principal] : handoff.avisoDaFase1(root, sid, m, t, salvar);
   // Sem usuário, o pedido de preencher e encerrar já veio em `avisoDaFase1`: perguntar não tem a quem.
   if (principal === null && !modoSemUsuario()) linhas.push(t('ses.meioTurno', { cmd: comandoDoHandoff(root, sid) }));

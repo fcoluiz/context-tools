@@ -8,6 +8,8 @@ reconstructed from git history.
 
 ## [Unreleased]
 
+## [2.19.1] — 2026-11-30
+
 ### Fixed
 
 - **The `SessionStart` hint no longer edits a git-tracked `CLAUDE.md` or `AGENTS.md`.** The

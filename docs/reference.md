@@ -1464,12 +1464,16 @@ tends to delegate open-ended searches to a subagent without considering whether 
 skill would resolve it more cheaply — and a subagent returns only a synthesis, so even though
 the `PreToolUse` hook fires inside subagents too, the information may never make it back.
 `false` disables it; it never creates a `CLAUDE.md` the project didn't already have, only
-appends to an existing one.
+appends to an existing one. A `CLAUDE.md` tracked by git is never edited: it is the project's
+committed instruction file, and an automatic append would dirty every fresh worktree and clone.
+There the same note is delivered as `SessionStart` context in each session instead, unless the
+file already carries the block (committed earlier, which is kept as it is).
 
 **`codexMdHint`**: the equivalent for an existing `AGENTS.md` when the hook runs in Codex. The
 block is selected in Portuguese or English by observing the file itself; an explicit `lang` still
 takes precedence. The text says that existing rules remain authoritative and uses the host's
-navigation path (`.codex/scripts/`). `false` disables the edit.
+navigation path (`.codex/scripts/`). A tracked `AGENTS.md` follows the same rule as `CLAUDE.md`:
+no edit, the note comes as session context. `false` disables both.
 
 **`extraRepos`**: include sibling repo(s) of the root in the index, even without their own
 `.git` — for when the root has to stay a specific project (the parent workspace holds dozens of

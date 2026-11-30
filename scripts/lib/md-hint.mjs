@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { safe, statePath, stateDir } from './roots.mjs';
 
 /**
@@ -15,6 +16,12 @@ import { safe, statePath, stateDir } from './roots.mjs';
  * `version` goes into the state file. When the block text changes, a project marked with an older
  * version is read once more: a block identical to one of `legacyBlocks` (what an earlier version
  * wrote) is replaced; a block someone edited is left alone.
+ *
+ * A file that git tracks is never written. It is the project's committed instruction file, and the
+ * state file lives in each checkout: an automatic edit dirtied every fresh worktree and clone and
+ * ended up in someone's commit. For a tracked file the hint comes back as `{ context }`, for the
+ * wrapper to deliver as SessionStart context, in every session, the way a block in the file would
+ * be read. A block already committed (old text included) is left as it is and nothing is said.
  */
 export function aplicarMdHint(root, cfg, options) {
   const {
@@ -31,9 +38,16 @@ export function aplicarMdHint(root, cfg, options) {
   if (disabledBy.some((key) => cfg[key] === false)) return null;
 
   const marker = statePath(root, stateFile);
+  const caminho = join(root, targetFile);
+  if (existsSync(caminho) && rastreadoPeloGit(root, targetFile)) {
+    const documento = lerDocumento(caminho);
+    if (documento === null || documento.text.includes(markerStart)) return null;
+    const bloco = typeof block === 'function' ? block(documento.text) : block;
+    return typeof bloco === 'string' && bloco ? { context: textoDoHint(bloco, markerStart, markerEnd) } : null;
+  }
+
   if (existsSync(marker) && safe(() => readFileSync(marker, 'utf8').trim(), '') === version) return null;
 
-  const caminho = join(root, targetFile);
   if (!existsSync(caminho)) {
     marcarFeito(root, marker, version);
     return null;
@@ -73,6 +87,25 @@ export function aplicarMdHint(root, cfg, options) {
 
   marcarFeito(root, marker, version);
   return 'added';
+}
+
+/**
+ * O arquivo está no índice do git? Fora de um repositório, não. Se o git não puder responder e a
+ * raiz tiver `.git`, a dúvida conta como rastreado: sem certeza, não se grava.
+ */
+export function rastreadoPeloGit(root, targetFile) {
+  const r = safe(() => spawnSync('git', ['-C', root, 'ls-files', '--error-unmatch', '--', targetFile], {
+    timeout: 5000, stdio: 'ignore', windowsHide: true,
+  }), null);
+  if (r && !r.error && r.status !== null) return r.status === 0;
+  return existsSync(join(root, '.git'));
+}
+
+/** O texto do bloco sem as marcas HTML, para entregar como contexto em vez de gravar no arquivo. */
+export function textoDoHint(bloco, markerStart, markerEnd) {
+  return String(bloco).replace(/\r\n|\r/g, '\n').split('\n')
+    .filter((linha) => linha.trim() !== markerStart && linha.trim() !== markerEnd)
+    .join('\n').trim();
 }
 
 /** Lê um arquivo de instrução sem impor UTF-8 ao projeto. */

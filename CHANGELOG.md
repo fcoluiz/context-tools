@@ -8,6 +8,17 @@ reconstructed from git history.
 
 ## [Unreleased]
 
+### Fixed
+
+- **The `SessionStart` hint no longer edits a git-tracked `CLAUDE.md` or `AGENTS.md`.** The
+  one-time state file lives in each checkout, so every fresh worktree or clone of a project whose
+  committed `CLAUDE.md` lacked the `before-explore` block got it appended again, leaving the tree
+  dirty without anyone asking. A tracked file is now never written (neither appended to nor
+  upgraded from the old text); the same note is delivered as session context instead, in every
+  session, unless the file already carries the block. A block already committed stays as it is.
+  Untracked files and projects outside git keep the old one-time append. `claudeMdHint` /
+  `codexMdHint: false` still turn it off.
+
 ## [2.19.0] — 2026-11-29
 
 ### Added

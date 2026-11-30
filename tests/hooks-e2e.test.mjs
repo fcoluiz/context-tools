@@ -960,6 +960,61 @@ test('E2E: claude-md-hint não duplica se o CLAUDE.md já tem o bloco (copiado d
   } finally { rmSync(raiz, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); }
 });
 
+test('E2E: claude-md-hint não grava em CLAUDE.md versionado; entrega a nota como contexto, em toda sessão', () => {
+  // Visto num worktree novo: o hook anexou o bloco ao CLAUDE.md commitado e deixou a árvore suja.
+  // O estado `.claude-md-hint-done` vive em cada checkout, então todo worktree e clone repetia.
+  const raiz = repo({ comMapa: false });
+  try {
+    const g = (...a) => spawnSync('git', ['-C', raiz, ...a], { stdio: 'ignore' });
+    const original = '# Meu projeto\n\nRegras do projeto.\n';
+    writeFileSync(join(raiz, 'CLAUDE.md'), original);
+    g('add', 'CLAUDE.md');
+    g('commit', '-qm', 'add CLAUDE.md');
+
+    for (const vez of [1, 2]) {
+      const r = rodar('claude-md-hint.mjs', [], raiz, { CONTEXT_TOOLS_SESSION_ID: `s${vez}` });
+      assert.equal(r.status, 0, r.stderr);
+      const contexto = JSON.parse(r.stdout).hookSpecificOutput.additionalContext;
+      assert.match(contexto, /context-tools/, `sessão ${vez}: a nota precisa chegar como contexto`);
+      assert.doesNotMatch(contexto, /<!--/, 'as marcas HTML só servem ao arquivo');
+      assert.equal(readFileSync(join(raiz, 'CLAUDE.md'), 'utf8'), original, `sessão ${vez}: CLAUDE.md versionado não pode mudar`);
+    }
+    const status = spawnSync('git', ['-C', raiz, 'status', '--porcelain', '--', 'CLAUDE.md'], { encoding: 'utf8' });
+    assert.equal(status.stdout.trim(), '', 'a árvore não pode ficar suja');
+  } finally { rmSync(raiz, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); }
+});
+
+test('E2E: claude-md-hint mantém o bloco já commitado e não troca o texto antigo num arquivo versionado', () => {
+  const raiz = repo({ comMapa: false });
+  try {
+    const g = (...a) => spawnSync('git', ['-C', raiz, ...a], { stdio: 'ignore' });
+    const commitado = '# Projeto\n\n<!-- context-tools:before-explore -->\n## Before delegating to an exploration subagent\n\nFor "where is X defined" or "how does Y work" questions, try the `context-tools` skill (or\n`symbols.mjs`/`outline.mjs` directly) BEFORE spawning a broad exploration subagent. When a\ncurated doc already exists under `.claude/context/`, it resolves in seconds without spending a\nsubagent\'s budget. Reserve the subagent for genuinely open questions ("what\'s the behavior of X\nacross the whole system"), where coverage matters more than cost.\nThe rules in this `CLAUDE.md` remain the project\'s authority; this note is only an operational suggestion.\n<!-- /context-tools:before-explore -->\n';
+    writeFileSync(join(raiz, 'CLAUDE.md'), commitado);
+    g('add', 'CLAUDE.md');
+    g('commit', '-qm', 'add CLAUDE.md');
+
+    const r = rodar('claude-md-hint.mjs', [], raiz);
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.stdout.trim(), '', 'o arquivo já traz a nota: repetir como contexto é só custo');
+    assert.equal(readFileSync(join(raiz, 'CLAUDE.md'), 'utf8'), commitado, 'conteúdo commitado pelo usuário fica intacto');
+  } finally { rmSync(raiz, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); }
+});
+
+test('E2E: claude-md-hint desligado cala também com CLAUDE.md versionado', () => {
+  const raiz = repo({ comMapa: false });
+  try {
+    const g = (...a) => spawnSync('git', ['-C', raiz, ...a], { stdio: 'ignore' });
+    writeFileSync(join(raiz, 'CLAUDE.md'), '# Projeto\n');
+    g('add', 'CLAUDE.md');
+    g('commit', '-qm', 'add CLAUDE.md');
+    mkdirSync(join(raiz, '.claude'), { recursive: true });
+    writeFileSync(join(raiz, '.claude', 'context-tools.json'), JSON.stringify({ claudeMdHint: false }));
+    const r = rodar('claude-md-hint.mjs', [], raiz);
+    assert.equal(r.stdout.trim(), '');
+    assert.equal(readFileSync(join(raiz, 'CLAUDE.md'), 'utf8'), '# Projeto\n');
+  } finally { rmSync(raiz, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); }
+});
+
 test('E2E: PreToolUse com entrada lixo sai em silêncio e com status 0', () => {
   const raiz = repo({ comMapa: false });
   try {

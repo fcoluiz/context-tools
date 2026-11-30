@@ -1443,12 +1443,17 @@ exploração ampla para perguntas de "onde X está definido". Existe porque o Cl
 tende a delegar busca exploratória a um subagente sem cogitar se há um skill instalado que
 resolveria mais barato — e um subagente devolve só uma síntese, então mesmo quando o hook
 `PreToolUse` dispara (ele dispara também dentro de subagentes), a informação pode não chegar de
-volta. `false` desliga; não cria `CLAUDE.md` que o projeto não tinha, só anexa ao existente.
+volta. `false` desliga; não cria `CLAUDE.md` que o projeto não tinha, só anexa ao existente. Um
+`CLAUDE.md` rastreado pelo git nunca é editado: é o arquivo de instrução commitado do projeto, e
+anexar sozinho sujaria todo worktree e clone novo. Nesse caso a mesma nota chega como contexto do
+`SessionStart` em cada sessão, salvo quando o arquivo já traz o bloco (commitado antes, que fica
+como está).
 
 **`codexMdHint`**: equivalente para um `AGENTS.md` existente quando o hook roda no Codex. O
 bloco é escolhido em português ou inglês observando o próprio arquivo; `lang` explícito continua
 tendo precedência. O texto deixa claro que as regras existentes permanecem como autoridade e usa
-o caminho de navegação do host (`.codex/scripts/`). `false` desliga a alteração.
+o caminho de navegação do host (`.codex/scripts/`). Um `AGENTS.md` rastreado segue a mesma regra
+do `CLAUDE.md`: nada é editado, a nota chega como contexto da sessão. `false` desliga os dois.
 
 **`extraRepos`**: inclui repo(s) irmão(s) da raiz no índice, mesmo sem `.git` próprio — para o
 caso em que a raiz PRECISA continuar sendo um projeto específico (workspace pai tem dezenas de

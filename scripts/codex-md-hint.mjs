@@ -72,11 +72,13 @@ function main() {
   const cfg = loadConfig(root);
   const t = makeT(detectInstructionLang(lerTextoHint(root, 'AGENTS.md'), cfg));
   const resultado = aplicarHintCodexMd(root, cfg);
-  if (resultado !== 'added') return;
+  // AGENTS.md versionado não é editado: a nota chega como contexto da sessão.
+  const additionalContext = resultado?.context || (resultado === 'added' ? t('codexmd.added') : '');
+  if (!additionalContext) return;
   writeHookOutput(root, {
     hookSpecificOutput: {
       hookEventName: 'SessionStart',
-      additionalContext: t('codexmd.added'),
+      additionalContext,
     },
   });
 }

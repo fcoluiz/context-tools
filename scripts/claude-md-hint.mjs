@@ -77,9 +77,11 @@ function main() {
   const cfg = loadConfig(root);
   const t = makeT(detectInstructionLang(lerTextoHint(root, 'CLAUDE.md'), cfg));
   const resultado = aplicarHintClaudeMd(root, cfg);
-  if (resultado !== 'added') return;
+  // CLAUDE.md versionado não é editado: a nota chega como contexto da sessão.
+  const additionalContext = resultado?.context || (resultado === 'added' ? t('claudemd.added') : '');
+  if (!additionalContext) return;
   writeHookOutput(root, {
-    hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: t('claudemd.added') },
+    hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext },
   });
 }
 

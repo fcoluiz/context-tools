@@ -521,6 +521,28 @@ test('codex-md-hint respeita codexMdHint:false sem alterar AGENTS.md', () => {
   } finally { rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); }
 });
 
+test('codex-md-hint não grava em AGENTS.md versionado; entrega a nota como contexto', () => {
+  const root = novoRepo();
+  try {
+    const agents = join(root, 'AGENTS.md');
+    const antes = '# Regras do projeto\n\nAntes de qualquer alteração, leia o arquivo.\n';
+    writeFileSync(agents, antes);
+    const git = (...a) => spawnSync('git', ['-C', root, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...a], { encoding: 'utf8' });
+    assert.equal(git('add', 'AGENTS.md').status, 0);
+    assert.equal(git('commit', '-qm', 'add AGENTS.md').status, 0);
+
+    for (let vez = 0; vez < 2; vez++) {
+      const result = runHook('codex-md-hint.mjs', [], root, {}, { CONTEXT_TOOLS_HOST: 'codex', CONTEXT_TOOLS_LANG: 'pt', CONTEXT_TOOLS_SESSION_ID: `s${vez}` });
+      assert.equal(result.status, 0, result.stderr);
+      const contexto = JSON.parse(result.stdout).hookSpecificOutput.additionalContext;
+      assert.match(contexto, /Antes de delegar a um subagente de exploração/);
+      assert.doesNotMatch(contexto, /<!--/);
+      assert.equal(readFileSync(agents, 'utf8'), antes, 'AGENTS.md versionado não pode mudar');
+    }
+    assert.equal(git('status', '--porcelain', '--', 'AGENTS.md').stdout.trim(), '');
+  } finally { rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); }
+});
+
 test('opt-out do Claude não desliga o hint do Codex em instalação conjunta', () => {
   const root = novoRepo();
   try {

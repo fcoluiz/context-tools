@@ -41,7 +41,7 @@ import {
   sessionId, caminhoDoHandoff, estadoDoAviso, blocoVolatilPreenchido, lerPendente, gravarPendente,
   LIMIAR_PADRAO, limiarDeContexto, modoSemUsuario, gravarSinal,
   consumirHandoff, jaConsumidoPor, origemPorPrefixo, limparHandoffsAntigos, comandoDoHandoff,
-  DIAS_RETENCAO, JANELA_AUTO_MS, principalDoOrquestrador, hostContinua,
+  DIAS_RETENCAO, JANELA_AUTO_MS, principalDoOrquestrador, hostContinua, ferramentasDoRc,
 } from './lib/handoff-estado.mjs';
 import { bareName, parseFile } from './symbols.mjs';
 import {
@@ -313,10 +313,12 @@ function stopReport(root, t, evento = {}) {
   const sid = sessionId();
   const m = metricasDaSessao(transcriptDaSessao(root, sid));
   const codex = runtimeHost() === 'codex';
+  const rc = codex && ferramentasDoRc();
   // Codex mantém as métricas no handoff, mas não recebe aviso operacional de contexto/tempo:
-  // a política de janela e custo depende do modelo ativo e não compensa uma regra fixa. A exceção
-  // é a sessão sem usuário: ali quem escolheu o limite foi o orquestrador, e ninguém lê aviso.
-  if (codex && !modoSemUsuario()) return;
+  // a política de janela e custo depende do modelo ativo e não compensa uma regra fixa. Exceções:
+  // a sessão sem usuário (ali quem escolheu o limite foi o orquestrador, e ninguém lê aviso) e a
+  // thread do Remote Claude, que abre a sessão nova por `start_session` como o app do Claude.
+  if (codex && !modoSemUsuario() && !rc) return;
   const elegivel = m && m.contexto >= limiarDeContexto();
   if (!elegivel) return;
   if (modoSemUsuario()) { stopSemUsuario(root, sid, m, t, evento); return; }
@@ -335,6 +337,7 @@ function stopReport(root, t, evento = {}) {
   // Host que abre a sessão nova sozinho: uma linha de custo e mais nada (nem oferta, nem `.prompt.md`).
   const host = avisoDoHost(root, sid, m, t, estado, salvar);
   if (host !== null) { if (host) emitir(host); return; }
+  if (rc) { stopCodexRc(root, sid, m, t, estado, salvar); return; }
 
   // ---- FASE 2: o prompt, quando ele finalmente vale alguma coisa ------------------------
   //
@@ -373,6 +376,27 @@ function stopReport(root, t, evento = {}) {
   }
 
   emitir(avisoDaFase1(root, sid, m, t, salvar).join('\n'));
+}
+
+/**
+ * O `Stop` de uma thread Codex do Remote Claude (`CONTEXT_TOOLS_SESSION_TOOLS=remote-claude`).
+ *
+ * Mesmo handoff e mesma oferta da sessão Claude, numa volta só: no Codex o `additionalContext` do
+ * `Stop` vira `systemMessage`, que só o usuário vê. Então o aviso BLOQUEIA o fim do turno uma vez,
+ * pedindo ao agente que preencha o bloco volátil e já faça a pergunta. O `sim` abre a sessão nova
+ * por `start_session` (`ho.respSimRc`). Bloquear uma vez só é a trava contra laço, como em `stopSemUsuario`.
+ */
+function stopCodexRc(root, sid, m, t, estado, salvar) {
+  if (estado) return;
+  const destino = caminhoDoHandoff(root, sid);
+  const linhas = avisoDaFase1(root, sid, m, t, salvar, { rc: true });
+  salvar({ aviso: Date.now(), pedido: Date.now(), prompt: Date.now() });
+  linhas.push(t('ses.ofertaRc', {
+    arq: existsSync(destino) ? relPath(root, destino) : null,
+    mult: multiplicadorDeCusto(m.contexto).toFixed(1),
+    cmd: `${comandoDoHandoff(root, sid)} --host=codex`,
+  }));
+  writeHookOutput(root, { decision: 'block', reason: linhas.join('\n') }, { cap: false });
 }
 
 /**
@@ -539,7 +563,7 @@ function idadeDoVolatil(root, sid) {
 /** A partir de quantos turnos com edição depois do preenchimento o bloco volátil está velho. */
 const TURNOS_VOLATIL_VELHO = 1;
 
-function avisoDaFase1(root, sid, m, t, salvar) {
+function avisoDaFase1(root, sid, m, t, salvar, { rc = false } = {}) {
   const destino = caminhoDoHandoff(root, sid);
   // O "já avisei" vai ANTES de montar: o hook de `PostToolUse` roda a cada ferramenta, e montar
   // pode levar minutos num workspace grande. Gravado depois, cada ferramenta chamada nesse meio
@@ -569,7 +593,7 @@ function avisoDaFase1(root, sid, m, t, salvar) {
   // auto-gerado que existiu em disco estava com ele em branco. Depender de alguém lembrar era
   // apostar o ganho inteiro na memória de quem volta.
   if (modoSemUsuario()) linhas.push(t('ses.semUsuario', { arq: gerado ? relPath(root, destino) : null }));
-  else if (gerado) linhas.push(t('ses.preencha', { arq: relPath(root, destino) }));
+  else if (gerado && !rc) linhas.push(t('ses.preencha', { arq: relPath(root, destino) }));
   return linhas;
 }
 
@@ -969,8 +993,9 @@ function responder(root, sid, resposta, t) {
   const pArq = destino.replace(/\.md$/, '.prompt.md');
   safe(() => writeFileSync(pArq, montarPrompt(root, sid, t)), null);
   gravarPendente(root, { origem: sid, em: Date.now() });
-  console.log(t('ho.respSim', {
-    cmd: `${comandoDoHandoff(root)} --retomar=${String(sid).slice(0, 8)}`,
+  const rc = runtimeHost() === 'codex' && ferramentasDoRc();
+  console.log(t(rc ? 'ho.respSimRc' : 'ho.respSim', {
+    cmd: `${comandoDoHandoff(root)}${rc ? ' --host=codex' : ''} --retomar=${String(sid).slice(0, 8)}`,
     prompt: relPath(root, pArq),
   }));
 }

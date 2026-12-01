@@ -66,6 +66,14 @@ export const modoSemUsuario = (env = process.env) => env.CONTEXT_TOOLS_HANDOFF_A
  */
 export const hostContinua = (env = process.env) => env.CONTEXT_TOOLS_HOST_CONTINUATION === '1';
 
+/**
+ * A sessão tem as ferramentas de sessão do Remote Claude (`start_session` com `continues_session`),
+ * mas o host não corta o contexto: as threads Codex que o Remote Claude abre põem
+ * `CONTEXT_TOOLS_SESSION_TOOLS=remote-claude` no ambiente. Um hook não enxerga as ferramentas MCP da
+ * sessão, por isso a variável. Sem ela, nada muda.
+ */
+export const ferramentasDoRc = (env = process.env) => env.CONTEXT_TOOLS_SESSION_TOOLS === 'remote-claude';
+
 export const HANDOFF_SIGNAL_SCHEMA = 'context-tools/handoff-signal@1';
 export const GATILHOS_DO_SINAL = ['auto', 'prompt'];
 

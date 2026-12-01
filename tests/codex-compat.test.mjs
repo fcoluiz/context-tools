@@ -265,19 +265,30 @@ test('Codex no Remote Claude: o Stop bloqueia uma vez com a oferta e o sim abre 
     const saida = JSON.parse(primeiro.stdout);
     assert.equal(saida.decision, 'block');
     assert.match(saida.reason, /Remote Claude/);
-    assert.match(saida.reason, /--host=codex --resposta=sim/);
+    assert.match(saida.reason, /--host=codex --rc --resposta=sim/);
     assert.ok(existsSync(join(root, '.codex', 'context-tools', 'handoff-codex-rc.md')));
 
     const segundo = runHook('codex-hook.mjs', ['handoff.mjs', '--stop-report'], root, { ...evento, stop_hook_active: true }, rcEnv);
     assert.equal(segundo.stdout.trim(), '', 'bloqueia uma vez só');
 
-    const sim = spawnSync(process.execPath, [script('handoff.mjs'), `--root=${root}`, '--sessao=codex-rc-stop', '--host=codex', '--resposta=sim'], {
-      cwd: root, encoding: 'utf8', env: { ...process.env, CONTEXT_TOOLS_LANG: 'en', ...rcEnv },
+    // O shell do agente pode não ter a variável: o `--rc` do comando basta.
+    const sim = spawnSync(process.execPath, [script('handoff.mjs'), `--root=${root}`, '--sessao=codex-rc-stop', '--host=codex', '--rc', '--resposta=sim'], {
+      cwd: root, encoding: 'utf8', env: { ...process.env, CONTEXT_TOOLS_LANG: 'en', ...env, CONTEXT_TOOLS_SESSION_TOOLS: '' },
     });
     assert.equal(sim.status, 0, sim.stderr);
     assert.match(sim.stdout, /mcp__remote_claude__start_session/);
     assert.match(sim.stdout, /continues_session: "self"/);
     assert.match(sim.stdout, /--host=codex --retomar=codex-rc/);
+
+    // Estado que não grava (a pasta de estado é um arquivo): não bloqueia, senão bloquearia todo turno.
+    const ro = novoRepo();
+    try {
+      mkdirSync(join(ro, '.codex'), { recursive: true });
+      writeFileSync(join(ro, '.codex', 'context-tools'), 'não é pasta');
+      const semEstado = runHook('codex-hook.mjs', ['handoff.mjs', '--stop-report'], ro, { ...evento, cwd: ro }, rcEnv);
+      assert.equal(semEstado.status, 0, semEstado.stderr);
+      assert.equal(semEstado.stdout.trim(), '');
+    } finally { rmSync(ro, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); }
   } finally { rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); }
 });
 

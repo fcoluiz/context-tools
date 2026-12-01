@@ -391,10 +391,14 @@ function stopCodexRc(root, sid, m, t, estado, salvar) {
   const destino = caminhoDoHandoff(root, sid);
   const linhas = avisoDaFase1(root, sid, m, t, salvar, { rc: true });
   salvar({ aviso: Date.now(), pedido: Date.now(), prompt: Date.now() });
+  // O estado gravado é a trava contra laço: sem ele (pasta de estado só de leitura), bloquear aqui
+  // bloquearia o fim de todo turno. Relido do disco; não gravou, não bloqueia.
+  if (!estadoDoAviso(root, sid).estado) return;
   linhas.push(t('ses.ofertaRc', {
     arq: existsSync(destino) ? relPath(root, destino) : null,
     mult: multiplicadorDeCusto(m.contexto).toFixed(1),
-    cmd: `${comandoDoHandoff(root, sid)} --host=codex`,
+    // `--rc` amarra o "sim" ao fluxo do Remote Claude sem depender da variável no shell do agente.
+    cmd: `${comandoDoHandoff(root, sid)} --host=codex --rc`,
   }));
   writeHookOutput(root, { decision: 'block', reason: linhas.join('\n') }, { cap: false });
 }
@@ -993,7 +997,7 @@ function responder(root, sid, resposta, t) {
   const pArq = destino.replace(/\.md$/, '.prompt.md');
   safe(() => writeFileSync(pArq, montarPrompt(root, sid, t)), null);
   gravarPendente(root, { origem: sid, em: Date.now() });
-  const rc = runtimeHost() === 'codex' && ferramentasDoRc();
+  const rc = runtimeHost() === 'codex' && (process.argv.includes('--rc') || ferramentasDoRc());
   console.log(t(rc ? 'ho.respSimRc' : 'ho.respSim', {
     cmd: `${comandoDoHandoff(root)}${rc ? ' --host=codex' : ''} --retomar=${String(sid).slice(0, 8)}`,
     prompt: relPath(root, pArq),

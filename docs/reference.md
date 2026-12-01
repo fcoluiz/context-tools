@@ -240,7 +240,16 @@ same 50k–2M range; `CONTEXT_TOOLS_HOME` moves the folder). The variable still 
 and an out-of-range or unreadable value is ignored. The file carries only the threshold: it never
 turns on `CONTEXT_TOOLS_HANDOFF_AUTO`, so a session with someone at the keyboard still gets the
 question. It applies to Claude and Codex alike (in Codex, the context warning at `Stop` remains
-limited to unattended sessions). Other keys in the file are left for whoever writes it.
+limited to unattended sessions and Remote Claude threads, below). Other keys in the file are left
+for whoever writes it.
+
+**Codex inside Remote Claude.** The Codex threads that Remote Claude opens have its `start_session`
+tool and set `CONTEXT_TOOLS_SESSION_TOOLS` in the environment. There the handoff follows the Claude
+flow in a single round. Past the threshold, `Stop` blocks the end of the turn once, because in Codex
+the context from a `Stop` reaches only the user. The block asks the agent to fill in the handoff and
+ask the question. On `--resposta=sim`, the agent opens the new session through `start_session` with
+`continues_session: "self"` and a title ending in "(cont.)": Remote Claude archives the old one after
+the new one's first good turn. Without the variable, Codex stays silent as before.
 
 **The warning also arrives mid-turn.** The `Stop` hook only runs when a turn ends, and an agent
 often works through a whole task list in one turn without stopping to ask. Measured on 2026-10-24 in

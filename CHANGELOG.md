@@ -8,6 +8,15 @@ reconstructed from git history.
 
 ## [Unreleased]
 
+### Added
+- Handoff in Codex threads opened by Remote Claude. When `CONTEXT_TOOLS_SESSION_TOOLS` is set by the
+  host, the Codex `Stop` past the context threshold blocks the end of the turn once: in Codex the
+  `additionalContext` of a `Stop` reaches only the user. The block asks the agent to fill in the
+  handoff and ask the usual question (fresh session / keep going / compact). `--resposta=sim` then
+  points to `start_session` with `continues_session: "self"` and a "(cont.)" title. The commands it
+  hands out carry `--host=codex`. Without the variable, Codex behaves as before (no context warning
+  outside unattended sessions). Covered in `tests/codex-compat.test.mjs`.
+
 ## [2.19.1] — 2026-11-30
 
 ### Fixed

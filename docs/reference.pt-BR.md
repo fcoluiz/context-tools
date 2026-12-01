@@ -228,8 +228,16 @@ o limiar de `~/.context-tools/handoff.json` (`{ "threshold": <tokens> }`, mesma 
 `CONTEXT_TOOLS_HOME` muda a pasta). A variável continua vencendo o arquivo, e um valor fora da faixa
 ou ilegível é ignorado. O arquivo só traz o limiar: nunca liga o `CONTEXT_TOOLS_HANDOFF_AUTO`, então
 quem está no teclado continua recebendo a pergunta. Vale para Claude e Codex (no Codex, o aviso de
-contexto no `Stop` segue só nas sessões sem usuário). Outras chaves do arquivo ficam para quem o
-grava.
+contexto no `Stop` segue só nas sessões sem usuário e nas threads do Remote Claude, abaixo). Outras
+chaves do arquivo ficam para quem o grava.
+
+**Codex dentro do Remote Claude.** As threads Codex que o Remote Claude abre têm a ferramenta
+`start_session` dele e põem `CONTEXT_TOOLS_SESSION_TOOLS` no ambiente. Ali o handoff segue o fluxo do
+Claude, numa volta só. Passado o limiar, o `Stop` bloqueia o fim do turno uma vez, porque no Codex o
+contexto de um `Stop` só aparece para o usuário. O bloqueio pede ao agente que preencha o handoff e
+faça a pergunta. Com `--resposta=sim`, o agente abre a sessão nova por `start_session`, com
+`continues_session: "self"` e título terminado em "(cont.)": o Remote Claude arquiva a antiga depois
+do primeiro turno bom da nova. Sem a variável, o Codex segue calado como antes.
 
 **O aviso também chega no meio do turno.** O hook de `Stop` só roda quando o turno acaba, e o
 agente costuma trabalhar uma lista de tarefas inteira num turno só, sem parar para perguntar. Medido

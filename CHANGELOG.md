@@ -8,6 +8,8 @@ reconstructed from git history.
 
 ## [Unreleased]
 
+## [2.20.0] — 2026-11-30
+
 ### Added
 - Handoff in Codex threads opened by Remote Claude. When `CONTEXT_TOOLS_SESSION_TOOLS` is set by the
   host, the Codex `Stop` past the context threshold blocks the end of the turn once: in Codex the

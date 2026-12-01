@@ -14,7 +14,9 @@ reconstructed from git history.
   `additionalContext` of a `Stop` reaches only the user. The block asks the agent to fill in the
   handoff and ask the usual question (fresh session / keep going / compact). `--resposta=sim` then
   points to `start_session` with `continues_session: "self"` and a "(cont.)" title. The commands it
-  hands out carry `--host=codex`. Without the variable, Codex behaves as before (no context warning
+  hands out carry `--host=codex --rc`, so the answer does not depend on the variable in the agent's
+  shell, and the block is skipped when the state file cannot be written (it is the loop guard).
+  Without the variable, Codex behaves as before (no context warning
   outside unattended sessions). Covered in `tests/codex-compat.test.mjs`.
 
 ## [2.19.1] — 2026-11-30

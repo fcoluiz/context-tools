@@ -196,6 +196,7 @@ const CAT = {
     // barato, e nenhuma heurística sem LLM consegue preenchê-lo — mas o agente já tem a sessão
     // inteira em contexto, então para ele custa um turno e nada mais.
     'ses.semUsuario': (p) => `   ↳ Unattended session: nobody will answer questions. Finish only the step in progress and do not start the next one. Fill in the four questions at the end of ${p.arq || 'the handoff'} now, from what actually happened, then end your turn with a one-line summary. If you cannot edit that file, answer the four questions in your final message instead. A fresh session continues the work from this handoff.`,
+    'ses.ofertaRc': (p) => `   ↳ Remote Claude: finish only the step in progress. Fill in the four questions at the end of ${p.arq || 'the handoff'} now, from what actually happened. Then ask the user ONE question on its own (with the question tool if you have one, else at the end of your reply) whether to continue in a fresh session from the handoff — here each message already costs ~${p.mult}x a fresh session's. Options: "Fresh session from the handoff (Recommended)" / "Keep going here" / "Compact here". With the answer, run \`${p.cmd} --resposta=sim\`, \`--resposta=nao\` or \`--resposta=compactar\` and follow what it prints. Do not paste the handoff in the chat.`,
     'ses.preencha': (p) => `   ↳ Before closing, fill in the four questions at the end of ${p.arq} from what actually happened; the offer to resume in a fresh session then arrives here on its own.`,
     'ses.lembrete': (p) => `📝 One-time reminder: the four questions at the end of ${p.arq} are still blank. In this turn, alongside the user's request, fill them in from what actually happened; the offer to resume in a fresh session then arrives on its own.`,
     'ses.meioTurno': (p) => `   ↳ This arrived MID-TURN, while you work through a longer task: finish only the step in progress and do not start the next one. Fill in the four questions now, then ask the user with AskUserQuestion, ONE question on its own: "Fresh session from the handoff (Recommended)" (the cheapest) / "Keep going here" / "Compact here" (more expensive than a fresh session), and run \`${p.cmd} --resposta=sim\`, \`${p.cmd} --resposta=nao\` or \`${p.cmd} --resposta=compactar\`. On "Keep going here", resume the list where you stopped.`,
@@ -212,6 +213,12 @@ const CAT = {
       `- A tool to start a new session (desktop app): start it now, in this same folder, with fresh context and this prompt: "Resume the previous session's work: run \`${p.cmd}\` and follow the handoff it prints." Then tell the user the new session is open and this one can be archived.`,
       `- No such tool (terminal): tell the user to type /clear (or open \`claude\` in this folder); the next session loads the handoff by itself. If they prefer to paste it, the prompt is in ${p.prompt}.`,
       'The handoff is deleted from disk once it is used.',
+    ].join('\n'),
+    'ho.respSimRc': (p) => [
+      'Handoff marked for resuming. Start the new session now with the Remote Claude start_session tool (mcp__remote_claude__start_session):',
+      `- title: this session's subject ending in " (cont.)"; continues_session: "self"; prompt: "Resume the previous session's work: run \`${p.cmd}\` and follow the handoff it prints."`,
+      "- The user approves it on the card. The new session takes this one's parent, and this one is archived after the new one's first good turn. Once it is open, tell the user and end the turn without starting new work.",
+      `If the tool fails or the user declines, the prompt is in ${p.prompt}. The handoff is deleted from disk once it is used.`,
     ].join('\n'),
     'ho.respNao': (p) => `Keeping this session. The handoff stays at ${p.arq} and is deleted automatically after ${p.dias} days.`,
     'ho.respCompactar': (p) => `Keeping this session, compacted. Show the user the instruction below to type: an agent cannot run /compact itself. The handoff stays at ${p.arq} and is deleted automatically after ${p.dias} days.`,
@@ -802,6 +809,7 @@ ${p.opcoes}`,
     // barato, e nenhuma heurística sem LLM consegue preenchê-lo — mas o agente já tem a sessão
     // inteira em contexto, então para ele custa um turno e nada mais.
     'ses.semUsuario': (p) => `   ↳ Sessão sem usuário: ninguém vai responder perguntas. Termine só o passo em andamento e não comece o próximo. Preencha agora as quatro perguntas do fim de ${p.arq || 'o handoff'} com o que de fato aconteceu e encerre o turno com um resumo de uma linha. Se não puder editar esse arquivo, responda as quatro perguntas na sua mensagem final. Uma sessão nova continua o trabalho a partir deste handoff.`,
+    'ses.ofertaRc': (p) => `   ↳ Remote Claude: termine só o passo em andamento. Preencha agora as quatro perguntas do fim de ${p.arq || 'o handoff'} com o que de fato aconteceu. Depois faça ao usuário UMA pergunta, sozinha (com a ferramenta de pergunta, se houver; senão, no fim da resposta): se quer continuar numa sessão nova a partir do handoff — aqui cada mensagem já custa ~${p.mult}x a de uma sessão nova. Opções: "Nova sessão a partir do handoff (Recomendado)" / "Continuar aqui" / "Compactar aqui". Com a resposta, rode \`${p.cmd} --resposta=sim\`, \`--resposta=nao\` ou \`--resposta=compactar\` e siga o que ele imprimir. Não cole o handoff no chat.`,
     'ses.preencha': (p) => `   ↳ Antes de fechar, preencha as quatro perguntas do fim de ${p.arq} com o que de fato aconteceu; a oferta de retomar numa sessão nova chega aqui sozinha.`,
     'ses.lembrete': (p) => `📝 Lembrete único: as quatro perguntas do fim de ${p.arq} seguem em branco. Neste turno, junto com o pedido do usuário, preencha-as com o que de fato aconteceu; a oferta de retomar numa sessão nova chega sozinha.`,
     'ses.meioTurno': (p) => `   ↳ Isto chegou NO MEIO DO TURNO, durante uma tarefa mais longa: termine só o passo em andamento e não comece o próximo. Preencha agora as quatro perguntas, depois pergunte ao usuário com AskUserQuestion, UMA pergunta sozinha: "Nova sessão a partir do handoff (Recomendado)" (a mais barata) / "Continuar aqui" / "Compactar aqui" (mais cara que a sessão nova), e rode \`${p.cmd} --resposta=sim\`, \`${p.cmd} --resposta=nao\` ou \`${p.cmd} --resposta=compactar\`. Em "Continuar aqui", retome a lista de onde parou.`,
@@ -816,6 +824,12 @@ ${p.opcoes}`,
       `- Ferramenta de iniciar nova sessão (app desktop): inicie-a agora, nesta mesma pasta, com contexto novo e este prompt: "Retome o trabalho da sessão anterior: rode \`${p.cmd}\` e siga o handoff que ele imprimir." Depois diga ao usuário que a nova sessão foi aberta e que esta pode ser arquivada.`,
       `- Sem essa ferramenta (terminal): diga ao usuário para digitar /clear (ou abrir \`claude\` nesta pasta); a próxima sessão carrega o handoff sozinha. Se ele preferir colar, o prompt está em ${p.prompt}.`,
       'O handoff é apagado do disco depois de usado.',
+    ].join('\n'),
+    'ho.respSimRc': (p) => [
+      'Handoff marcado para retomada. Inicie a sessão nova agora com a ferramenta start_session do Remote Claude (mcp__remote_claude__start_session):',
+      `- title: o assunto desta sessão terminado em " (cont.)"; continues_session: "self"; prompt: "Retome o trabalho da sessão anterior: rode \`${p.cmd}\` e siga o handoff que ele imprimir."`,
+      '- O usuário aprova no card. A sessão nova herda o pai desta, e esta é arquivada depois do primeiro turno bom da nova. Aberta a sessão, avise o usuário e encerre o turno sem começar trabalho novo.',
+      `Se a ferramenta falhar ou o usuário recusar, o prompt está em ${p.prompt}. O handoff é apagado do disco depois de usado.`,
     ].join('\n'),
     'ho.respNao': (p) => `Seguimos nesta sessão. O handoff fica em ${p.arq} e é apagado sozinho depois de ${p.dias} dias.`,
     'ho.respCompactar': (p) => `Seguimos nesta sessão, compactada. Mostre ao usuário a instrução abaixo para ele digitar: o agente não consegue rodar /compact sozinho. O handoff fica em ${p.arq} e é apagado sozinho depois de ${p.dias} dias.`,

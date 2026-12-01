@@ -243,6 +243,44 @@ test('Codex usa cwd do evento como raiz mesmo quando o projeto sem git está den
   } finally { rmSync(pai, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); }
 });
 
+test('Codex no Remote Claude: o Stop bloqueia uma vez com a oferta e o sim abre por start_session', () => {
+  const root = novoRepo();
+  const transcript = join(root, 'rollout.jsonl');
+  const uso = { input_tokens: 250000, cached_input_tokens: 240000, output_tokens: 100, reasoning_output_tokens: 10, total_tokens: 250110 };
+  writeFileSync(transcript, [
+    JSON.stringify({ timestamp: '2026-08-06T00:00:00.000Z', type: 'session_meta' }),
+    JSON.stringify({ timestamp: '2026-08-06T07:00:00.000Z', type: 'event_msg', payload: { type: 'task_started' } }),
+    JSON.stringify({ timestamp: '2026-08-06T07:00:01.000Z', type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: uso, last_token_usage: uso, model_context_window: 400000 } } }),
+  ].join('\n') + '\n');
+  const evento = { session_id: 'codex-rc-stop', cwd: root, transcript_path: transcript, hook_event_name: 'Stop', turn_id: 'turn-1' };
+  const env = { CONTEXT_TOOLS_HOST_CONTINUATION: '', CONTEXT_TOOLS_HANDOFF_AUTO: '', CONTEXT_TOOLS_HANDOFF_THRESHOLD: '' };
+  try {
+    const fora = runHook('codex-hook.mjs', ['handoff.mjs', '--stop-report'], root, evento, env);
+    assert.equal(fora.status, 0, fora.stderr);
+    assert.equal(fora.stdout.trim(), '', 'fora do Remote Claude o Codex segue calado');
+
+    const rcEnv = { ...env, CONTEXT_TOOLS_SESSION_TOOLS: 'remote-claude' };
+    const primeiro = runHook('codex-hook.mjs', ['handoff.mjs', '--stop-report'], root, evento, rcEnv);
+    assert.equal(primeiro.status, 0, primeiro.stderr);
+    const saida = JSON.parse(primeiro.stdout);
+    assert.equal(saida.decision, 'block');
+    assert.match(saida.reason, /Remote Claude/);
+    assert.match(saida.reason, /--host=codex --resposta=sim/);
+    assert.ok(existsSync(join(root, '.codex', 'context-tools', 'handoff-codex-rc.md')));
+
+    const segundo = runHook('codex-hook.mjs', ['handoff.mjs', '--stop-report'], root, { ...evento, stop_hook_active: true }, rcEnv);
+    assert.equal(segundo.stdout.trim(), '', 'bloqueia uma vez só');
+
+    const sim = spawnSync(process.execPath, [script('handoff.mjs'), `--root=${root}`, '--sessao=codex-rc-stop', '--host=codex', '--resposta=sim'], {
+      cwd: root, encoding: 'utf8', env: { ...process.env, CONTEXT_TOOLS_LANG: 'en', ...rcEnv },
+    });
+    assert.equal(sim.status, 0, sim.stderr);
+    assert.match(sim.stdout, /mcp__remote_claude__start_session/);
+    assert.match(sim.stdout, /continues_session: "self"/);
+    assert.match(sim.stdout, /--host=codex --retomar=codex-rc/);
+  } finally { rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); }
+});
+
 test('Codex Stop permanece silencioso e o handoff registra as métricas', () => {
   const root = novoRepo();
   const transcript = join(root, 'rollout.jsonl');

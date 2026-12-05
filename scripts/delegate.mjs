@@ -49,6 +49,10 @@ async function subagentStop(raw) {
     ? event.agent_transcript_path
     : (typeof event.agent_id === 'string' && /^[\w.-]{1,200}$/.test(event.agent_id) ? join(dirname(mainPath), sid, 'subagents', `agent-${event.agent_id}.jsonl`) : null);
   if (!agentPath) return 0;
+  // Transcript enorme não cabe nos 10 s do hook: sem leitura, sem linha (a estimativa erra para menos).
+  const { statSync } = await import('node:fs');
+  const size = (path) => { try { return statSync(path).size; } catch { return 0; } };
+  if (size(mainPath) + size(agentPath) > 48 * 1024 * 1024) return 0;
   const { requestsOf, delegationReadSaving } = await import('./lib/delegation-report.mjs');
   const { registrarEconomia } = await import('./lib/savings.mjs');
   registrarEconomia(sid, 'delegacao', delegationReadSaving(requestsOf(mainPath).requests, requestsOf(agentPath).requests));

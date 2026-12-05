@@ -18,8 +18,10 @@ export function savingsFile(sessionId, env = process.env) {
 /** Acrescenta uma linha; devolve a linha gravada, ou null (dado fora das regras ou falha de disco). */
 export function registrarEconomia(sessionId, kind, tokens, { env = process.env, now = new Date() } = {}) {
   if (typeof sessionId !== 'string' || !SESSION_RE.test(sessionId) || typeof kind !== 'string' || !KIND_RE.test(kind)) return null;
-  const t = Math.round(tokens);
-  if (!Number.isInteger(t) || t <= 0 || t > SAVINGS_MAX_TOKENS) return null;
+  // O leitor descarta linha acima do teto; aqui ela é limitada a ele, para não perder a economia.
+  if (!Number.isFinite(tokens)) return null;
+  const t = Math.min(Math.round(tokens), SAVINGS_MAX_TOKENS);
+  if (!Number.isInteger(t) || t <= 0) return null;
   const line = JSON.stringify({ schema: 'savings@1', at: now.toISOString(), session: sessionId, source: 'context-tools', kind, tokens: t, basis: 'estimate' });
   const file = savingsFile(sessionId, env);
   try {

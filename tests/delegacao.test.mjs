@@ -351,14 +351,15 @@ test('savings@1: a linha tem o formato que o Remote Claude aceita, e dado fora d
     const at = new Date('2026-12-04T13:05:00.000Z');
     assert.ok(registrarEconomia('s-1', 'delegacao', 41999.6, { env, now: at }));
     assert.ok(registrarEconomia('s-1', 'delegacao', 10, { env, now: at }));
-    for (const [sid, kind, tokens] of [['../x', 'delegacao', 5], ['s-1', 'Delegacao', 5], ['s-1', 'delegacao', 0], ['s-1', 'delegacao', -3], ['s-1', 'delegacao', 10_000_001], ['s-1', 'delegacao', NaN]]) {
+    assert.equal(JSON.parse(registrarEconomia('s-1', 'delegacao', 25_000_000, { env, now: at })).tokens, 10_000_000, 'acima do teto grava o teto');
+    for (const [sid, kind, tokens] of [['../x', 'delegacao', 5], ['s-1', 'Delegacao', 5], ['s-1', 'delegacao', 0], ['s-1', 'delegacao', -3], ['s-1', 'delegacao', Infinity], ['s-1', 'delegacao', NaN]]) {
       assert.equal(registrarEconomia(sid, kind, tokens, { env, now: at }), null, `${sid} ${kind} ${tokens}`);
     }
     const file = savingsFile('s-1', env);
     assert.equal(file, join(config, 'context-tools', 'savings', 's-1.jsonl'));
     const lines = readFileSync(file, 'utf8').split('\n');
     assert.equal(lines.pop(), '', 'termina em quebra de linha');
-    assert.equal(lines.length, 2, 'uma linha por evento, só acréscimo');
+    assert.equal(lines.length, 3, 'uma linha por evento, só acréscimo');
     for (const line of lines) assert.ok(Buffer.byteLength(line) <= 1024);
     assert.deepEqual(JSON.parse(lines[0]), { schema: 'savings@1', at: '2026-12-04T13:05:00.000Z', session: 's-1', source: 'context-tools', kind: 'delegacao', tokens: 42000, basis: 'estimate' });
   } finally { rmSync(config, { recursive: true, force: true }); }

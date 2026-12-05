@@ -27,7 +27,8 @@ reconstructed from git history.
   so sessions sharing a worktree no longer get "review the map" for each other's edits. A session
   started before the journal existed keeps the git baseline. A failed or denied edit (no
   `PostToolUse`; `PostToolUseFailure` is handled) does not erase the authorship of the next edit of
-  the same file, and an edit whose content mentions `error` is not taken as a failed tool. Shell
+  the same file, in this session or (once over a minute old with the file untouched) in another one,
+  and an edit whose content mentions `error` is not taken as a failed tool. Shell
   edits through `tracked-edit` are journaled (a `Bash` hook gated by `if`, so other commands start no
   extra process); any other shell edit warns nobody at `Stop` and still shows in `health`. At
   session start a stale map is now one informative line ("N map(s) out of date …; review only if

@@ -109,6 +109,12 @@ function dropOwnersIfChanged(state, root, files) {
   }
 }
 
+// Uma escrita leva milissegundos; Pre com mais de um minuto e arquivo ainda igual ao que ele viu é
+// de ferramenta negada ou que falhou sem Post. Se ela escrever depois, o Post sem Pre derruba o dono.
+const ABANDONED_MS = 60000;
+const abandonedIntact = (pending, root) => Date.now() - pending.at > ABANDONED_MS
+  && pending.files.every((file) => fileHash(resolve(root, file.path)).hash === file.beforeHash);
+
 function prune(state, now) {
   for (const [key, event] of Object.entries(state.events)) if (now - event.at > RETENTION_MS) delete state.events[key];
   for (const [key, owner] of Object.entries(state.owners)) if (now - owner.at > RETENTION_MS) delete state.owners[key];
@@ -178,6 +184,12 @@ export function recordSessionWriteEvent(root, event, action) {
           if (other.session === session) {
             dropOwnersIfChanged(state, root, other.files);
             state.events[key] = { at: Date.now(), session, status: 'superseded-tool' };
+            delete state.pending[key];
+            continue;
+          }
+          // De outra sessão: Pre velho com o arquivo intacto é ferramenta negada sem Post, não escrita.
+          if (abandonedIntact(other, root)) {
+            state.events[key] = { at: Date.now(), session: other.session, status: 'abandoned-tool' };
             delete state.pending[key];
             continue;
           }
@@ -252,7 +264,7 @@ export function sessionWriteFiles(root, repoPath, sessionId, { turnId = process.
   const result = [];
   // Só ferramentas de OUTRAS sessões estão em andamento: no Stop desta, um Pre dela sem Post é de
   // ferramenta que falhou ou foi negada.
-  const inFlight = new Set(Object.values(loaded.value.pending).filter((pending) => pending.session !== session).flatMap((pending) => pending.files.map((file) => keyPath(resolve(root, file.path)))));
+  const inFlight = new Set(Object.values(loaded.value.pending).filter((pending) => pending.session !== session && !abandonedIntact(pending, root)).flatMap((pending) => pending.files.map((file) => keyPath(resolve(root, file.path)))));
   let bytes = 0;
   for (const owner of Object.values(loaded.value.owners)) {
     if (owner.session !== session || owner.epoch !== marker.epoch || owner.turn !== turn

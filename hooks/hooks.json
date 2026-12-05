@@ -151,7 +151,7 @@
         "hooks": [
           {
             "type": "command",
-            "if": "Bash(*tracked-edit.mjs --context-tools-edit=*)",
+            "if": "Bash(*tracked-edit.mjs* --context-tools-edit=*)",
             "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/session-write-journal.mjs\" --pre-tool-use"
           },
           {
@@ -211,7 +211,7 @@
         "hooks": [
           {
             "type": "command",
-            "if": "Bash(*tracked-edit.mjs --context-tools-edit=*)",
+            "if": "Bash(*tracked-edit.mjs* --context-tools-edit=*)",
             "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/session-write-journal.mjs\" --post-tool-use"
           },
           {
@@ -251,7 +251,7 @@
         "hooks": [
           {
             "type": "command",
-            "if": "Bash(*tracked-edit.mjs --context-tools-edit=*)",
+            "if": "Bash(*tracked-edit.mjs* --context-tools-edit=*)",
             "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/session-write-journal.mjs\" --post-tool-use-failure"
           }
         ]

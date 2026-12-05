@@ -160,13 +160,28 @@ test('PreToolUse dispara em Grep no Claude e em Bash no Codex, de propósito', (
   const bash = readJson('hooks', 'hooks.json').hooks.PreToolUse.find((grupo) => grupo.matcher === 'Bash');
   assert.ok(bash, 'o Claude precisa interceptar grep/rg digitados no Bash');
   // O diário de escrita entra no mesmo grupo, só para o Bash que chama tracked-edit.
-  assert.deepEqual(bash.hooks.map((hook) => hook.if).sort(), ['Bash(*tracked-edit.mjs --context-tools-edit=*)', 'Bash(cat *)', 'Bash(grep *)', 'Bash(head *)', 'Bash(nl *)', 'Bash(rg *)', 'Bash(sed -n *)']);
+  assert.deepEqual(bash.hooks.map((hook) => hook.if).sort(), ['Bash(*tracked-edit.mjs* --context-tools-edit=*)', 'Bash(cat *)', 'Bash(grep *)', 'Bash(head *)', 'Bash(nl *)', 'Bash(rg *)', 'Bash(sed -n *)']);
   assert.ok(bash.hooks.every((hook) => /(?:pre-tool|session-write-journal)\.mjs/.test(hook.command)));
   for (const manifesto of [['hooks', 'codex-hooks.json'], ['.codex', 'hooks.json']]) {
     const alternativas = matcherDoPreTool(...manifesto).split('|');
     assert.ok(alternativas.includes('Bash'), `${manifesto.join('/')}: pre-tool precisa disparar em Bash`);
     assert.ok(!alternativas.includes('Grep'), `${manifesto.join('/')}: o Codex não expõe uma tool Grep`);
   }
+});
+
+test('o filtro if do diário casa com o comando tracked-edit documentado, e só com ele', () => {
+  // `*` do `if` casa qualquer sequência; o resto é literal. Uma aspa entre `.mjs` e o espaço já
+  // bastou para o filtro nunca disparar.
+  const casa = (glob, command) => new RegExp(`^${glob.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*')}$`, 's').test(command);
+  const filtros = Object.values(readJson('hooks', 'hooks.json').hooks).flat().flatMap((grupo) => grupo.hooks)
+    .filter((hook) => /session-write-journal\.mjs/.test(hook.command) && hook.if).map((hook) => hook.if.replace(/^Bash\((.*)\)$/s, '$1'));
+  assert.equal(filtros.length, 3, 'Pre, Post e PostToolUseFailure');
+  const documentados = ['reference.md', 'reference.pt-BR.md'].map((doc) => readFileSync(join(ROOT, 'docs', doc), 'utf8').match(/`(node "\$\{PLUGIN_ROOT\}\/scripts\/tracked-edit\.mjs" --context-tools-edit=[^`]+)`/)?.[1]);
+  for (const command of [...documentados, 'node C:/x/scripts/tracked-edit.mjs --context-tools-edit=abc -- node e.js']) {
+    assert.ok(command, 'comando documentado em docs/reference*.md');
+    for (const filtro of filtros) assert.ok(casa(filtro, command), `${filtro} ≠ ${command}`);
+  }
+  for (const filtro of filtros) assert.ok(!casa(filtro, 'npm test') && !casa(filtro, 'grep tracked-edit.mjs src'));
 });
 
 test('o exemplo da GitHub Action nos READMEs aponta para a versão publicada', () => {

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { mkdtempSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -168,5 +169,21 @@ test('Stop usa hash offline para ignorar mtime e detectar mudança de conteúdo 
     const digest = fingerprintSourcesInRoots([{ root, path: source, id: './src/sample.mjs' }]).digest;
     writeFileSync(document, `# Fluxo\n\n- Source: src/sample.mjs\n- Last reviewed: 2021-01-01\n- source_digest: ${digest}\n`);
     assert.equal(documentationStopReport(root, { lang: 'pt' }), '', 'digest revisado valida offline mesmo com data antiga');
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('Stop não pede documento para arquivo de teste alterado (*.test.*, *.spec.*)', () => {
+  const root = tempProject();
+  try {
+    const git = (...args) => execFileSync('git', args, { cwd: root, stdio: 'ignore' });
+    git('init', '-q');
+    initializeDocumentation(root, { lang: 'pt' });
+    git('add', '-A');
+    git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'init');
+    mkdirSync(join(root, 'src'), { recursive: true });
+    for (const f of ['a.ts', 'a.test.ts', 'b.spec.tsx']) writeFileSync(join(root, 'src', f), 'export const x = 1;\n', 'utf8');
+    const report = documentationStopReport(root, { lang: 'pt' }, { dedupe: false });
+    assert.match(report, /no related ai-context document: .*src\/a\.ts/);
+    assert.doesNotMatch(report, /a\.test\.ts|b\.spec\.tsx/);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });

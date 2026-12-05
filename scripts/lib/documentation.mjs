@@ -39,6 +39,7 @@ import { markdownSectionsForSources } from './markdown-sections.mjs';
 import { selectAutomaticReviewCandidates } from './auto-review-candidates.mjs';
 import { reviewFinding } from './review-findings.mjs';
 import { documentDependencies } from './document-dependencies.mjs';
+import { isTestFile } from './verification.mjs';
 
 const CACHE_FORMAT = 2;
 const STOP_STATE_TTL_MS = 12 * 60 * 60 * 1000;
@@ -771,6 +772,8 @@ export function documentationStopReport(root = resolveRoot(), cfg = loadConfig(r
     for (const file of touched) {
       const related = catalog.documents.filter((document) => document.type !== 'index' && documentCoversFile(document, root, file, repo.path));
       if (!related.length) {
+        // A test file is covered by the doc of the code it tests: never ask for a doc of its own.
+        if (isTestFile(file)) continue;
         const files = missingByRepo.get(repo.path) || [];
         files.push(file);
         missingByRepo.set(repo.path, files);

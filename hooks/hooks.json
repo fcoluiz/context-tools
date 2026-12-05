@@ -51,6 +51,18 @@
         ]
       }
     ],
+    "SubagentStop": [
+      {
+        "matcher": "context-tools:ct-explorer|context-tools:ct-verifier|context-tools:ct-map-keeper|context-tools:ct-translator|context-tools:ct-executor|ct-explorer|ct-verifier|ct-map-keeper|ct-translator|ct-executor",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/delegate.mjs\" --hook=subagent-stop",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
     "Stop": [
       {
         "matcher": "",

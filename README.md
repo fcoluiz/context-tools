@@ -83,6 +83,13 @@ compacts on its own past its limit — and writes no resume prompt. Without that
 A host that opens the new session on its own sets `CONTEXT_TOOLS_HOST_CONTINUATION=1`: then there is
 no offer either, only a one-line cost notice, and the handoff stays available for the host to request.
 
+The "review the map" request goes only to the session that edited the covered files (a per-session
+write journal), so sessions sharing a worktree do not get each other's warnings; at session start a
+stale map is one informative line, and `CONTEXT_TOOLS_MAP_NOTICE=quiet` silences it. When a `ct-*`
+subagent finishes, the plugin records an **estimated** saving in a `savings@1` ledger: its requests
+times the main context they did not have to re-read. The rule is in
+[the reference](docs/reference.md#the-hooks).
+
 ## Install or update
 
 One command, nothing to answer. It installs context-tools for **both agents** (Claude Code and

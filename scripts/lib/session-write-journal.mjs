@@ -11,7 +11,7 @@ const MAX_EVENT_BYTES = 128 * 1024 * 1024;
 const MAX_STOP_BYTES = 256 * 1024 * 1024;
 const MAX_FILES = 30000;
 const MAX_EVENTS = 4000;
-const explicitTools = new Set(['apply_patch', 'Edit', 'Write']);
+const explicitTools = new Set(['apply_patch', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
 const hash = (value) => createHash('sha256').update(String(value)).digest('hex');
 const keyPath = (path) => process.platform === 'win32' ? resolve(path).toLowerCase() : resolve(path);
 const ledgerPath = (root) => statePath(root, '.session-write-journal', 'index.json');
@@ -73,7 +73,7 @@ function inputPaths(event) {
   if (name === 'apply_patch' && typeof input?.command === 'string') {
     for (const match of input.command.matchAll(/^\*\*\* (?:(?:Update|Add|Delete) File|Move to): (.+?)\s*$/gm)) paths.add(match[1]);
   }
-  for (const field of ['file_path', 'filePath', 'path', 'filename']) {
+  for (const field of ['file_path', 'filePath', 'notebook_path', 'path', 'filename']) {
     if (typeof input?.[field] === 'string') paths.add(input[field]);
   }
   return paths.size <= 2000 ? [...paths] : [];
@@ -125,6 +125,11 @@ export function recordSessionWriteEvent(root, event, action) {
     state.root = resolve(root);
     prune(state, Date.now());
     if (action === '--session-start') {
+      // Compactar ou retomar continua a mesma sessão: o que ela já escreveu segue sendo dela.
+      if (state.sessions[session] && (event.source === 'compact' || event.source === 'resume')) {
+        state.sessions[session].lastSeenAt = Date.now();
+        return { status: 'ready' };
+      }
       state.sessions[session] = { epoch: randomUUID(), startedAt: Date.now(), lastSeenAt: Date.now(), latestTurn: null, consumedThrough: 0 };
       return { status: 'ready' };
     }
@@ -198,6 +203,13 @@ export function recordSessionWriteEvent(root, event, action) {
     return { status, files: reason ? 0 : changed.length };
   });
   return result.ok ? result.value : { status: result.reason, code: result.code };
+}
+
+/** A sessão abriu no diário (SessionStart registrado): o Stop pode atribuir por ele. */
+export function hasSessionJournal(root, sessionId) {
+  if (!sessionId) return false;
+  const loaded = readState(ledgerPath(root), initial);
+  return loaded.ok && validLedger(loaded.value) && Boolean(loaded.value.sessions[hash(sessionId)]);
 }
 
 export function sessionWriteFiles(root, repoPath, sessionId, { turnId = process.env.CONTEXT_TOOLS_TURN_ID } = {}) {

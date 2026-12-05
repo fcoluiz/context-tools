@@ -24,9 +24,9 @@ import { recordMetric } from './lib/telemetry.mjs';
 import { markdownSectionsForSources } from './lib/markdown-sections.mjs';
 import { selectAutomaticReviewCandidates } from './lib/auto-review-candidates.mjs';
 import { compareReviewedSources, fingerprintKey, fingerprintSourcesInRoot, loadFingerprintState, parseSourceFingerprints, rememberFingerprint, sameDigest, sameSource, saveFingerprintState } from './lib/source-fingerprints.mjs';
-import { sessionWriteFiles } from './lib/session-write-journal.mjs';
+import { hasSessionJournal, sessionWriteFiles } from './lib/session-write-journal.mjs';
 import { reviewFinding } from './lib/review-findings.mjs';
-import { readClaudeStopContinuation, readHookEvent } from './lib/hook-input.mjs';
+import { isClaudeStopContinuation, readHookEvent } from './lib/hook-input.mjs';
 import { resetRereads } from './lib/reread.mjs';
 import { loadBaselineEntry, loadBaselineIndex, saveBaselineIndex } from './lib/session-baseline.mjs';
 const t = makeT(detectLang(safe(() => loadConfig(resolveRoot()), {})));
@@ -438,6 +438,10 @@ function filtrarPorRelevancia(repoPath, unmapped) {
 // 'HEAD' (comportamento anterior: só enxerga o que está sujo agora), nunca quebra nem inventa.
 const SESSION_BASELINE_TTL_MS = 24 * 60 * 60 * 1000; // sessão nunca dura mais que isso; poda o resto
 
+// `session_id` do stdin do hook, quando o modo lê o evento (Stop). O diário de escrita é gravado
+// por ele; o ambiente pode trazer outro id (ex.: sessão nova após /clear no mesmo processo).
+let hookSessionId = null;
+
 function currentSessionId() {
   return process.env.CONTEXT_TOOLS_SESSION_ID
     || process.env.CLAUDE_CODE_SESSION_ID
@@ -621,15 +625,19 @@ function sessionStartedAt(repoPath) {
  */
 export function sessionChangedFiles(repoPath, pattern = null) {
   const sid = currentSessionId();
-  if (!sid) return null;
+  const journalSid = hookSessionId || sid;
+  if (!journalSid) return null;
   const normalizedRepo = resolve(repoPath);
-  // No Codex, Git/mtime só enxerga o workspace compartilhado e não identifica qual sessão
-  // escreveu cada arquivo. Use os caminhos observados pelo par PreToolUse/PostToolUse;
-  // ausência de diário significa "sem atribuição segura", nunca fallback para o diff global.
-  if (runtimeHost() === 'codex') {
-    const files = sessionWriteFiles(workspaceRoot(), normalizedRepo, sid);
+  // Git/mtime só enxerga o workspace compartilhado e não identifica qual sessão escreveu cada
+  // arquivo: com várias sessões no mesmo worktree, a edição de uma virava aviso em todas. Use os
+  // caminhos observados pelo par PreToolUse/PostToolUse (Codex sempre; Claude quando a sessão abriu
+  // no diário). No Codex, ausência de diário significa "sem atribuição segura", nunca diff global;
+  // no Claude, sessão sem diário (hook antigo, instalação manual) segue no baseline abaixo.
+  if (runtimeHost() === 'codex' || hasSessionJournal(workspaceRoot(), journalSid)) {
+    const files = sessionWriteFiles(workspaceRoot(), normalizedRepo, journalSid);
     return files === null ? null : (pattern ? files.filter((file) => pattern.test(file)) : files);
   }
+  if (!sid) return null;
   const entry = loadBaselineEntry(workspaceRoot(), sid, normalizedRepo);
   if (!entry) return null;
 
@@ -787,6 +795,9 @@ function runSessionStart() {
   if ((baselineIssues || []).length > baselineLines.length) {
     baselineLines.push(t('map.baseline.more', { n: baselineIssues.length - baselineLines.length }));
   }
+  // O host pede silêncio (ex.: filhas de um lote, que dividem o worktree com a principal): nada de
+  // índice nem de aviso no início. O Stop continua avisando quem editou.
+  if (process.env.CONTEXT_TOOLS_MAP_NOTICE === 'quiet') return;
   const maps = loadMaps(root);
   if (!maps.length) {
     // Sem mapa, o agente não tem o que ler: dizer "não há mapas" só gastava contexto e um turno
@@ -803,6 +814,10 @@ function runSessionStart() {
   // informação — quais arquivos mudaram — realmente muda a decisão.
   const frescosPorRepo = new Map();
   const lines = [];
+  // Claude: mapa defasado no início vira UMA linha informativa. A mudança pode ser de outra sessão
+  // no mesmo worktree; quem editou recebe o pedido de revisão no próprio Stop.
+  const staleAreas = [];
+  const staleRow = (line, m) => (codex ? lines.push(line) : staleAreas.push(`[${m.repoName}] ${m.area}`));
   const fingerprintState = loadFingerprintState(root);
   let fingerprintStateChanged = false;
   let anyStale = false;
@@ -823,8 +838,7 @@ function runSessionStart() {
       anyStale = true;
       const changed = fingerprintMapChangedNames(m, fingerprint);
       const list = listaSegura(changed.length ? changed : m.covers, 2);
-      lines.push(codex ? t('map.stale', { repo: m.repoName, area: m.area, list })
-        : `${t('map.staleRow', { repo: m.repoName, area: m.area, list })}; ${sourceDigestInstruction(fingerprint.current.digest, m, changed, fingerprint.current.sources)}`);
+      staleRow(t('map.stale', { repo: m.repoName, area: m.area, list }), m);
       continue;
     }
     if (m.repoGit) {
@@ -844,7 +858,7 @@ function runSessionStart() {
       } else {
         anyStale = true;
         const list = listaSegura(changed);
-        lines.push(t('map.stale', { repo: m.repoName, area: m.area, list }));
+        staleRow(t('map.stale', { repo: m.repoName, area: m.area, list }), m);
       }
       continue;
     }
@@ -863,11 +877,12 @@ function runSessionStart() {
       } else {
         anyStale = true;
         const list = listaSegura(changed);
-        lines.push(t('map.stale.mtime', { repo: m.repoName, area: m.area, list }));
+        staleRow(t('map.stale.mtime', { repo: m.repoName, area: m.area, list }), m);
       }
     }
   }
   if (fingerprintStateChanged) saveFingerprintState(root, fingerprintState);
+  if (staleAreas.length) lines.push(t('map.staleInfo', { n: staleAreas.length, areas: listaSegura(staleAreas, 4) }));
   const frescos = [...frescosPorRepo].map(([repo, areas]) =>
     t('map.freshGroup', { repo, areas: areas.join(', ') }));
 
@@ -875,11 +890,11 @@ function runSessionStart() {
   // Trocar esse aviso por ~70 tokens seria trocar segurança por economia.
   const text = [
     t('map.header'), ...baselineLines, ...frescos, ...lines,
-    anyStale ? t(codex ? 'map.sessionFooter' : 'map.footer.stale') : t('map.footer.fresh'),
+    anyStale ? t('map.sessionFooter') : t('map.footer.fresh'),
     ...(anyNoGit ? [t('map.footer.nogit')] : []),
   ].join('\n');
   const mapNotice = (anyStale || anyNoGit) && shouldEmitSessionNotice(root, text)
-    ? `${lines.join('\n')}\n${anyNoGit ? t('map.footer.nogit') : t(codex ? 'map.sessionFooter' : 'map.footer.stale')}`
+    ? `${lines.join('\n')}\n${anyNoGit ? t('map.footer.nogit') : t('map.sessionFooter')}`
     : '';
   const notice = [mapNotice, ...baselineLines].filter(Boolean).join('\n');
   // Série local da atualidade dos mapas: uma amostra por abertura de sessão, sem caminho nem nome.
@@ -1466,7 +1481,10 @@ async function runSubagentStart() {
 async function main() {
   const mode = process.argv[2] || '--session-start';
   if (mode === '--stop-report') {
-    if (!(await readClaudeStopContinuation(runtimeHost()))) runStopReport();
+    const host = runtimeHost();
+    const event = host === 'codex' ? {} : await readHookEvent();
+    if (typeof event.session_id === 'string' && event.session_id.trim()) hookSessionId = event.session_id;
+    if (!isClaudeStopContinuation(event, host)) runStopReport();
   }
   else if (mode === '--subagent-start') await runSubagentStart();
   else runSessionStart();

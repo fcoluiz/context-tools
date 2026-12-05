@@ -9,6 +9,10 @@
         "hooks": [
           {
             "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/session-write-journal.mjs\" --session-start"
+          },
+          {
+            "type": "command",
             "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/context-maps.mjs\" --session-start"
           },
           {
@@ -113,6 +117,10 @@
         "hooks": [
           {
             "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/session-write-journal.mjs\" --pre-tool-use"
+          },
+          {
+            "type": "command",
             "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/pair.mjs\" --hook=pre-tool"
           }
         ]
@@ -163,6 +171,15 @@
       }
     ],
     "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit|NotebookEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/session-write-journal.mjs\" --post-tool-use"
+          }
+        ]
+      },
       {
         "matcher": "Grep",
         "hooks": [

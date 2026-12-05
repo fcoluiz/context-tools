@@ -8,6 +8,8 @@ reconstructed from git history.
 
 ## [Unreleased]
 
+## [2.21.0] — 2026-12-05
+
 ### Added
 - **Savings ledger `savings@1`.** When a `ct-*` subagent finishes (`SubagentStop`, Claude), one JSON
   line goes to `<CLAUDE_CONFIG_DIR or ~/.claude>/context-tools/savings/<session id>.jsonl` with

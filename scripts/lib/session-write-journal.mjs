@@ -89,13 +89,24 @@ function fileHash(path) {
   }
 }
 
-function failed(value, depth = 0) {
-  if (depth > 4 || value == null) return false;
+// Só os campos de status/erro da resposta, nunca o conteúdo: a resposta do Edit traz o patch, o
+// oldString e o newString, e uma linha `error: null,` editada não é falha da ferramenta. Um nível
+// em `metadata` cobre o exit_code que o Codex põe lá.
+function failed(value, nested = false) {
+  if (value == null) return false;
   if (typeof value === 'string') return /^\s*(?:error|failed|failure|rejected|cancelled|denied)(?:\b|:)/i.test(value);
-  if (typeof value !== 'object') return false;
-  if (value.isError === true || value.success === false || (typeof value.exit_code === 'number' && value.exit_code !== 0)
-    || /^(?:error|failed|cancelled|denied)$/i.test(value.status || '')) return true;
-  return Object.entries(value).some(([key, item]) => (key.toLowerCase() === 'error' && item != null && item !== false && item !== '') || failed(item, depth + 1));
+  if (typeof value !== 'object' || Array.isArray(value)) return false;
+  if (value.isError === true || value.is_error === true || value.success === false || (typeof value.exit_code === 'number' && value.exit_code !== 0)
+    || /^(?:error|failed|cancelled|denied)$/i.test(typeof value.status === 'string' ? value.status : '')) return true;
+  if (value.error != null && value.error !== false && value.error !== '') return true;
+  return !nested && value.metadata && typeof value.metadata === 'object' ? failed(value.metadata, true) : false;
+}
+
+// Arquivo diferente do que o Pre viu: não se sabe quem escreveu, então o dono anterior cai.
+function dropOwnersIfChanged(state, root, files) {
+  for (const file of files) {
+    if (fileHash(resolve(root, file.path)).hash !== file.beforeHash) delete state.owners[keyPath(resolve(root, file.path))];
+  }
 }
 
 function prune(state, now) {
@@ -105,7 +116,8 @@ function prune(state, now) {
   for (const [key] of Object.entries(state.events).sort((a, b) => b[1].at - a[1].at).slice(MAX_EVENTS)) delete state.events[key];
   for (const [key, pending] of Object.entries(state.pending)) {
     if (now - pending.at <= 3600000) continue;
-    for (const file of pending.files) delete state.owners[keyPath(resolve(state.root, file.path))];
+    // Ferramenta sem Post (negada, ou falha sem PostToolUseFailure): arquivo intacto mantém o dono.
+    dropOwnersIfChanged(state, state.root, pending.files);
     state.events[key] = { at: now, session: pending.session, status: 'abandoned-tool' };
     delete state.pending[key];
   }
@@ -159,8 +171,16 @@ export function recordSessionWriteEvent(root, event, action) {
       }
       const pending = { session, turn, epoch: marker.epoch, at: Date.now(), files, ambiguous: false };
       const targets = new Set(files.map((file) => keyPath(resolve(root, file.path))));
-      for (const other of Object.values(state.pending)) {
+      for (const [key, other] of Object.entries(state.pending)) {
         if (other.files.some((file) => targets.has(keyPath(resolve(root, file.path))))) {
+          // Na mesma sessão as edições são em série: um Pre antigo no mesmo arquivo é de uma
+          // ferramenta que falhou ou foi negada sem Post, não uma escrita concorrente.
+          if (other.session === session) {
+            dropOwnersIfChanged(state, root, other.files);
+            state.events[key] = { at: Date.now(), session, status: 'superseded-tool' };
+            delete state.pending[key];
+            continue;
+          }
           pending.ambiguous = true;
           other.ambiguous = true;
         }
@@ -168,6 +188,15 @@ export function recordSessionWriteEvent(root, event, action) {
       state.pending[tool] = pending;
       marker.latestTurn = turn;
       return { status: 'captured', files: files.length };
+    }
+    if (action === '--post-tool-use-failure') {
+      // PostToolUseFailure do Claude: arquivo igual ao do Pre mantém o dono anterior.
+      const failure = state.pending[tool];
+      if (!failure || failure.session !== session) return { status: 'no-pre-tool-snapshot' };
+      dropOwnersIfChanged(state, root, failure.files);
+      state.events[tool] = { session, at: Date.now(), status: 'failed-tool', files: 0 };
+      delete state.pending[tool];
+      return { status: 'failed-tool', files: 0 };
     }
     if (action !== '--post-tool-use') return { status: 'unknown-action' };
     const snapshot = state.pending[tool];
@@ -191,7 +220,7 @@ export function recordSessionWriteEvent(root, event, action) {
     }
     if (Object.keys(state.owners).length + changed.length > MAX_FILES) reason ||= 'file-limit';
     if (reason) {
-      for (const file of snapshot.files) delete state.owners[keyPath(resolve(root, file.path))];
+      dropOwnersIfChanged(state, root, snapshot.files);
     } else {
       for (const file of changed) state.owners[keyPath(resolve(root, file.path))] = {
         ...file, session, turn: snapshot.turn, epoch: snapshot.epoch, sequence: ++state.sequence, at: Date.now(),
@@ -201,7 +230,7 @@ export function recordSessionWriteEvent(root, event, action) {
     state.events[tool] = { session, at: Date.now(), status, files: changed.length };
     delete state.pending[tool];
     return { status, files: reason ? 0 : changed.length };
-  });
+  }, { waitMs: 2000 }); // sessões em paralelo disputam o índice: 200 ms descartava a autoria em silêncio
   return result.ok ? result.value : { status: result.reason, code: result.code };
 }
 
@@ -221,7 +250,9 @@ export function sessionWriteFiles(root, repoPath, sessionId, { turnId = process.
   if (!marker) return null;
   const turn = turnId ? hash(turnId) : marker.latestTurn;
   const result = [];
-  const inFlight = new Set(Object.values(loaded.value.pending).flatMap((pending) => pending.files.map((file) => keyPath(resolve(root, file.path)))));
+  // Só ferramentas de OUTRAS sessões estão em andamento: no Stop desta, um Pre dela sem Post é de
+  // ferramenta que falhou ou foi negada.
+  const inFlight = new Set(Object.values(loaded.value.pending).filter((pending) => pending.session !== session).flatMap((pending) => pending.files.map((file) => keyPath(resolve(root, file.path)))));
   let bytes = 0;
   for (const owner of Object.values(loaded.value.owners)) {
     if (owner.session !== session || owner.epoch !== marker.epoch || owner.turn !== turn

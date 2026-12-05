@@ -39,7 +39,7 @@ test('instalação standalone registra o grep do Bash com filtro if, sem apagar 
     assert.equal(pre.find((g) => g.matcher === 'Edit|Write|MultiEdit|NotebookEdit').hooks.length, 2, 'o diário de escrita e a trava de edição da dupla também são idempotentes');
     assert.equal(pre.find((g) => g.matcher.endsWith('|Bash')).hooks.length, 1, 'a trava dos subagentes delegados também');
     const bash = pre.find((g) => g.matcher === 'Bash');
-    assert.deepEqual(bash.hooks.map((h) => h.if).sort(), ['Bash(cat *)', 'Bash(grep *)', 'Bash(head *)', 'Bash(nl *)', 'Bash(rg *)', 'Bash(sed -n *)']);
+    assert.deepEqual(bash.hooks.map((h) => h.if).sort(), ['Bash(*tracked-edit.mjs --context-tools-edit=*)', 'Bash(cat *)', 'Bash(grep *)', 'Bash(head *)', 'Bash(nl *)', 'Bash(rg *)', 'Bash(sed -n *)']);
     assert.equal(pre.find((g) => g.matcher === 'Grep').hooks.length, 1);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });

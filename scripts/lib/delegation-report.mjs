@@ -145,6 +145,21 @@ export function counterfactual(sub, { mainPrice, baseContext, laterMainRequests,
   return { usd: work + carry, work, carry, keptTokens: kept };
 }
 
+/**
+ * Economia de leitura (tokens) de UMA delegação, para o livro-razão `savings@1`: feito na sessão
+ * principal, cada requisição do subagente releria o contexto principal da hora; no subagente, cada
+ * uma releu só o contexto inicial dele. Estimativa conservadora: n × (contexto principal − contexto
+ * inicial do subagente). Fica de fora o que a principal deixa de reler DEPOIS (o trabalho acumulado
+ * que não volta para ela), porque no fim do subagente essas requisições ainda não existem.
+ */
+export function delegationReadSaving(main, sub) {
+  if (!sub.length || !main.length) return 0;
+  const start = sub.find((r) => r.at)?.at ?? null;
+  const before = start ? main.filter((r) => r.at && r.at <= start) : [];
+  const baseContext = before.length ? promptOf(before[before.length - 1]) : promptOf(main[0]);
+  return sub.length * Math.max(0, baseContext - promptOf(sub[0]));
+}
+
 /** Sessões com subagentes, da mais recente para a mais antiga. */
 export function sessionsWithSubagents(dir) {
   if (!dir || !existsSync(dir)) return [];

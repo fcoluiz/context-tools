@@ -56,7 +56,7 @@ function marketplaceListArray(data) {
 // A lista cobre todo script que um hook standalone já chamou, inclusive em versões antigas:
 // `grep-context` e `handoff-lembrete` ficavam de fora e seguiam rodando junto com o plugin.
 // Instaladores antigos gravavam o caminho relativo (`.claude/scripts/x.mjs`), sem $CLAUDE_PROJECT_DIR.
-const CLAUDE_STANDALONE_HOOK = /^node\s+"?(?:\$(?:\{CLAUDE_PROJECT_DIR\}|CLAUDE_PROJECT_DIR)\/|\.\/)?\.claude\/scripts\/(?:context-maps|context-docs|coupling|handoff|handoff-lembrete|handoff-meio-turno|pre-tool|verify|claude-md-hint|grep-context|audit-docs|context-pack|health|metrics|providers|symbols)\.mjs"?(?:\s|$)/;
+const CLAUDE_STANDALONE_HOOK = /^node\s+"?(?:\$(?:\{CLAUDE_PROJECT_DIR\}|CLAUDE_PROJECT_DIR)\/|\.\/)?\.claude\/scripts\/(?:context-maps|context-docs|coupling|handoff|handoff-lembrete|handoff-meio-turno|session-write-journal|pre-tool|verify|claude-md-hint|grep-context|audit-docs|context-pack|health|metrics|providers|symbols)\.mjs"?(?:\s|$)/;
 
 export function isManagedClaudeHook(command) {
   return typeof command === 'string' && CLAUDE_STANDALONE_HOOK.test(command.trim());

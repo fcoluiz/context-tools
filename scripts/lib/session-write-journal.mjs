@@ -11,7 +11,7 @@ const MAX_EVENT_BYTES = 128 * 1024 * 1024;
 const MAX_STOP_BYTES = 256 * 1024 * 1024;
 const MAX_FILES = 30000;
 const MAX_EVENTS = 4000;
-const explicitTools = new Set(['apply_patch', 'Edit', 'Write']);
+const explicitTools = new Set(['apply_patch', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
 const hash = (value) => createHash('sha256').update(String(value)).digest('hex');
 const keyPath = (path) => process.platform === 'win32' ? resolve(path).toLowerCase() : resolve(path);
 const ledgerPath = (root) => statePath(root, '.session-write-journal', 'index.json');
@@ -73,7 +73,7 @@ function inputPaths(event) {
   if (name === 'apply_patch' && typeof input?.command === 'string') {
     for (const match of input.command.matchAll(/^\*\*\* (?:(?:Update|Add|Delete) File|Move to): (.+?)\s*$/gm)) paths.add(match[1]);
   }
-  for (const field of ['file_path', 'filePath', 'path', 'filename']) {
+  for (const field of ['file_path', 'filePath', 'notebook_path', 'path', 'filename']) {
     if (typeof input?.[field] === 'string') paths.add(input[field]);
   }
   return paths.size <= 2000 ? [...paths] : [];
@@ -89,14 +89,31 @@ function fileHash(path) {
   }
 }
 
-function failed(value, depth = 0) {
-  if (depth > 4 || value == null) return false;
+// Só os campos de status/erro da resposta, nunca o conteúdo: a resposta do Edit traz o patch, o
+// oldString e o newString, e uma linha `error: null,` editada não é falha da ferramenta. Um nível
+// em `metadata` cobre o exit_code que o Codex põe lá.
+function failed(value, nested = false) {
+  if (value == null) return false;
   if (typeof value === 'string') return /^\s*(?:error|failed|failure|rejected|cancelled|denied)(?:\b|:)/i.test(value);
-  if (typeof value !== 'object') return false;
-  if (value.isError === true || value.success === false || (typeof value.exit_code === 'number' && value.exit_code !== 0)
-    || /^(?:error|failed|cancelled|denied)$/i.test(value.status || '')) return true;
-  return Object.entries(value).some(([key, item]) => (key.toLowerCase() === 'error' && item != null && item !== false && item !== '') || failed(item, depth + 1));
+  if (typeof value !== 'object' || Array.isArray(value)) return false;
+  if (value.isError === true || value.is_error === true || value.success === false || (typeof value.exit_code === 'number' && value.exit_code !== 0)
+    || /^(?:error|failed|cancelled|denied)$/i.test(typeof value.status === 'string' ? value.status : '')) return true;
+  if (value.error != null && value.error !== false && value.error !== '') return true;
+  return !nested && value.metadata && typeof value.metadata === 'object' ? failed(value.metadata, true) : false;
 }
+
+// Arquivo diferente do que o Pre viu: não se sabe quem escreveu, então o dono anterior cai.
+function dropOwnersIfChanged(state, root, files) {
+  for (const file of files) {
+    if (fileHash(resolve(root, file.path)).hash !== file.beforeHash) delete state.owners[keyPath(resolve(root, file.path))];
+  }
+}
+
+// Uma escrita leva milissegundos; Pre com mais de um minuto e arquivo ainda igual ao que ele viu é
+// de ferramenta negada ou que falhou sem Post. Se ela escrever depois, o Post sem Pre derruba o dono.
+const ABANDONED_MS = 60000;
+const abandonedIntact = (pending, root) => Date.now() - pending.at > ABANDONED_MS
+  && pending.files.every((file) => fileHash(resolve(root, file.path)).hash === file.beforeHash);
 
 function prune(state, now) {
   for (const [key, event] of Object.entries(state.events)) if (now - event.at > RETENTION_MS) delete state.events[key];
@@ -105,7 +122,8 @@ function prune(state, now) {
   for (const [key] of Object.entries(state.events).sort((a, b) => b[1].at - a[1].at).slice(MAX_EVENTS)) delete state.events[key];
   for (const [key, pending] of Object.entries(state.pending)) {
     if (now - pending.at <= 3600000) continue;
-    for (const file of pending.files) delete state.owners[keyPath(resolve(state.root, file.path))];
+    // Ferramenta sem Post (negada, ou falha sem PostToolUseFailure): arquivo intacto mantém o dono.
+    dropOwnersIfChanged(state, state.root, pending.files);
     state.events[key] = { at: now, session: pending.session, status: 'abandoned-tool' };
     delete state.pending[key];
   }
@@ -125,6 +143,11 @@ export function recordSessionWriteEvent(root, event, action) {
     state.root = resolve(root);
     prune(state, Date.now());
     if (action === '--session-start') {
+      // Compactar ou retomar continua a mesma sessão: o que ela já escreveu segue sendo dela.
+      if (state.sessions[session] && (event.source === 'compact' || event.source === 'resume')) {
+        state.sessions[session].lastSeenAt = Date.now();
+        return { status: 'ready' };
+      }
       state.sessions[session] = { epoch: randomUUID(), startedAt: Date.now(), lastSeenAt: Date.now(), latestTurn: null, consumedThrough: 0 };
       return { status: 'ready' };
     }
@@ -154,8 +177,22 @@ export function recordSessionWriteEvent(root, event, action) {
       }
       const pending = { session, turn, epoch: marker.epoch, at: Date.now(), files, ambiguous: false };
       const targets = new Set(files.map((file) => keyPath(resolve(root, file.path))));
-      for (const other of Object.values(state.pending)) {
+      for (const [key, other] of Object.entries(state.pending)) {
         if (other.files.some((file) => targets.has(keyPath(resolve(root, file.path))))) {
+          // Na mesma sessão as edições são em série: um Pre antigo no mesmo arquivo é de uma
+          // ferramenta que falhou ou foi negada sem Post, não uma escrita concorrente.
+          if (other.session === session) {
+            dropOwnersIfChanged(state, root, other.files);
+            state.events[key] = { at: Date.now(), session, status: 'superseded-tool' };
+            delete state.pending[key];
+            continue;
+          }
+          // De outra sessão: Pre velho com o arquivo intacto é ferramenta negada sem Post, não escrita.
+          if (abandonedIntact(other, root)) {
+            state.events[key] = { at: Date.now(), session: other.session, status: 'abandoned-tool' };
+            delete state.pending[key];
+            continue;
+          }
           pending.ambiguous = true;
           other.ambiguous = true;
         }
@@ -163,6 +200,15 @@ export function recordSessionWriteEvent(root, event, action) {
       state.pending[tool] = pending;
       marker.latestTurn = turn;
       return { status: 'captured', files: files.length };
+    }
+    if (action === '--post-tool-use-failure') {
+      // PostToolUseFailure do Claude: arquivo igual ao do Pre mantém o dono anterior.
+      const failure = state.pending[tool];
+      if (!failure || failure.session !== session) return { status: 'no-pre-tool-snapshot' };
+      dropOwnersIfChanged(state, root, failure.files);
+      state.events[tool] = { session, at: Date.now(), status: 'failed-tool', files: 0 };
+      delete state.pending[tool];
+      return { status: 'failed-tool', files: 0 };
     }
     if (action !== '--post-tool-use') return { status: 'unknown-action' };
     const snapshot = state.pending[tool];
@@ -186,7 +232,7 @@ export function recordSessionWriteEvent(root, event, action) {
     }
     if (Object.keys(state.owners).length + changed.length > MAX_FILES) reason ||= 'file-limit';
     if (reason) {
-      for (const file of snapshot.files) delete state.owners[keyPath(resolve(root, file.path))];
+      dropOwnersIfChanged(state, root, snapshot.files);
     } else {
       for (const file of changed) state.owners[keyPath(resolve(root, file.path))] = {
         ...file, session, turn: snapshot.turn, epoch: snapshot.epoch, sequence: ++state.sequence, at: Date.now(),
@@ -196,8 +242,15 @@ export function recordSessionWriteEvent(root, event, action) {
     state.events[tool] = { session, at: Date.now(), status, files: changed.length };
     delete state.pending[tool];
     return { status, files: reason ? 0 : changed.length };
-  });
+  }, { waitMs: 2000 }); // sessões em paralelo disputam o índice: 200 ms descartava a autoria em silêncio
   return result.ok ? result.value : { status: result.reason, code: result.code };
+}
+
+/** A sessão abriu no diário (SessionStart registrado): o Stop pode atribuir por ele. */
+export function hasSessionJournal(root, sessionId) {
+  if (!sessionId) return false;
+  const loaded = readState(ledgerPath(root), initial);
+  return loaded.ok && validLedger(loaded.value) && Boolean(loaded.value.sessions[hash(sessionId)]);
 }
 
 export function sessionWriteFiles(root, repoPath, sessionId, { turnId = process.env.CONTEXT_TOOLS_TURN_ID } = {}) {
@@ -209,7 +262,9 @@ export function sessionWriteFiles(root, repoPath, sessionId, { turnId = process.
   if (!marker) return null;
   const turn = turnId ? hash(turnId) : marker.latestTurn;
   const result = [];
-  const inFlight = new Set(Object.values(loaded.value.pending).flatMap((pending) => pending.files.map((file) => keyPath(resolve(root, file.path)))));
+  // Só ferramentas de OUTRAS sessões estão em andamento: no Stop desta, um Pre dela sem Post é de
+  // ferramenta que falhou ou foi negada.
+  const inFlight = new Set(Object.values(loaded.value.pending).filter((pending) => pending.session !== session && !abandonedIntact(pending, root)).flatMap((pending) => pending.files.map((file) => keyPath(resolve(root, file.path)))));
   let bytes = 0;
   for (const owner of Object.values(loaded.value.owners)) {
     if (owner.session !== session || owner.epoch !== marker.epoch || owner.turn !== turn

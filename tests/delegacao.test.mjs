@@ -342,3 +342,58 @@ test('delegação: um agente por papel, mesmos papéis nos dois hosts, Codex ger
   assert.ok(existsSync(join(project, '.claude', 'agents', 'ct-verifier.md')));
   assert.ok(VERBS.brief && VERBS.delegate);
 }));
+
+test('savings@1: a linha tem o formato que o Remote Claude aceita, e dado fora das regras não grava', async () => {
+  const { registrarEconomia, savingsFile } = await import('../scripts/lib/savings.mjs');
+  const config = mkdtempSync(join(tmpdir(), 'ct-savings-'));
+  const env = { CLAUDE_CONFIG_DIR: config };
+  try {
+    const at = new Date('2026-12-04T13:05:00.000Z');
+    assert.ok(registrarEconomia('s-1', 'delegacao', 41999.6, { env, now: at }));
+    assert.ok(registrarEconomia('s-1', 'delegacao', 10, { env, now: at }));
+    assert.equal(JSON.parse(registrarEconomia('s-1', 'delegacao', 25_000_000, { env, now: at })).tokens, 10_000_000, 'acima do teto grava o teto');
+    for (const [sid, kind, tokens] of [['../x', 'delegacao', 5], ['s-1', 'Delegacao', 5], ['s-1', 'delegacao', 0], ['s-1', 'delegacao', -3], ['s-1', 'delegacao', Infinity], ['s-1', 'delegacao', NaN]]) {
+      assert.equal(registrarEconomia(sid, kind, tokens, { env, now: at }), null, `${sid} ${kind} ${tokens}`);
+    }
+    const file = savingsFile('s-1', env);
+    assert.equal(file, join(config, 'context-tools', 'savings', 's-1.jsonl'));
+    const lines = readFileSync(file, 'utf8').split('\n');
+    assert.equal(lines.pop(), '', 'termina em quebra de linha');
+    assert.equal(lines.length, 3, 'uma linha por evento, só acréscimo');
+    for (const line of lines) assert.ok(Buffer.byteLength(line) <= 1024);
+    assert.deepEqual(JSON.parse(lines[0]), { schema: 'savings@1', at: '2026-12-04T13:05:00.000Z', session: 's-1', source: 'context-tools', kind: 'delegacao', tokens: 42000, basis: 'estimate' });
+  } finally { rmSync(config, { recursive: true, force: true }); }
+});
+
+test('savings@1: SubagentStop de um ct-* grava a leitura que a principal deixou de fazer; outro agente não', () => {
+  const config = mkdtempSync(join(tmpdir(), 'ct-savings-'));
+  const dir = mkdtempSync(join(tmpdir(), 'ct-savings-tr-'));
+  const sid = `sess-${Date.now()}`;
+  const linha = (id, ts, cacheRead) => JSON.stringify({ type: 'assistant', timestamp: ts, message: { id, model: 'm', content: [], usage: { input_tokens: 0, output_tokens: 10, cache_read_input_tokens: cacheRead } } });
+  try {
+    const main = join(dir, `${sid}.jsonl`);
+    writeFileSync(main, [linha('m1', '2026-12-04T10:00:00Z', 50000), linha('m2', '2026-12-04T10:01:00Z', 80000), linha('m3', '2026-12-04T10:09:00Z', 90000)].join('\n'));
+    mkdirSync(join(dir, sid, 'subagents'), { recursive: true });
+    // Três requisições do subagente, começando às 10:02 com 5k de contexto: a principal tinha 80k.
+    writeFileSync(join(dir, sid, 'subagents', 'agent-a1.jsonl'), [linha('s1', '2026-12-04T10:02:00Z', 5000), linha('s2', '2026-12-04T10:03:00Z', 9000), linha('s3', '2026-12-04T10:04:00Z', 12000)].join('\n'));
+    const parar = (agentType) => spawnSync(process.execPath, [script('delegate.mjs'), '--hook=subagent-stop'], {
+      input: JSON.stringify({ session_id: sid, transcript_path: main, agent_id: 'a1', agent_type: agentType, hook_event_name: 'SubagentStop' }),
+      encoding: 'utf8', env: { ...process.env, CLAUDE_CONFIG_DIR: config },
+    });
+    const ledger = join(config, 'context-tools', 'savings', `${sid}.jsonl`);
+    assert.equal(parar('Explore').status, 0);
+    assert.equal(existsSync(ledger), false, 'subagente que o plugin não delegou não conta');
+    const r = parar('context-tools:ct-explorer');
+    assert.equal(r.status, 0);
+    assert.equal(r.stdout, '');
+    const [linhaGravada, ...resto] = readFileSync(ledger, 'utf8').trim().split('\n');
+    assert.equal(resto.length, 0);
+    const evento = JSON.parse(linhaGravada);
+    assert.equal(evento.kind, 'delegacao');
+    assert.equal(evento.tokens, 3 * (80000 - 5000));
+    assert.equal(evento.basis, 'estimate');
+  } finally {
+    rmSync(config, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

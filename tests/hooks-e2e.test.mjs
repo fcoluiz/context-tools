@@ -235,9 +235,13 @@ test('E2E: sem git, verified_at como DATA aciona o fallback de mtime', () => {
     assert.equal(r.status, 0);
     const ctx = JSON.parse(r.stdout).hookSpecificOutput.additionalContext;
     // src/a.js foi escrito AGORA, muito depois de 2020-01-01 — tem que acusar defasagem.
-    assert.match(ctx, /POSSIBLY OUT OF DATE/, `precisa flagar via mtime: ${ctx}`);
-    assert.match(ctx, /src\/a\.js/, 'precisa dizer QUAL arquivo');
+    // No Claude, o início só informa (a mudança pode ser de outra sessão); o Codex lista o arquivo.
+    assert.match(ctx, /1 map\(s\) out of date from changes in the repo \(\[[^\]]+\] x\)/, `precisa flagar via mtime: ${ctx}`);
     assert.match(ctx, /mtime/i, 'precisa deixar claro que o sinal é mais fraco que git');
+    const codex = rodar('context-maps.mjs', ['--session-start'], raiz, { CONTEXT_TOOLS_HOST: 'codex' });
+    const codexCtx = JSON.parse(codex.stdout).hookSpecificOutput.additionalContext;
+    assert.match(codexCtx, /POSSIBLY OUT OF DATE/, `precisa flagar via mtime: ${codexCtx}`);
+    assert.match(codexCtx, /src\/a\.js/, 'precisa dizer QUAL arquivo');
   } finally { rmSync(raiz, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); }
 });
 
@@ -2540,4 +2544,47 @@ test('handoff: o "já avisei" é gravado ANTES de montar, para o PostToolUse nã
     assert.equal(handoffJaExistia, false, 'salvar precisa vir antes de montar o handoff');
     assert.ok(existsSync(destino), 'o handoff continua sendo gerado');
   } finally { rmSync(raiz, { recursive: true, force: true }); }
+});
+
+test('E2E: aviso de mapa só para a sessão que editou (diário de escrita no Claude)', () => {
+  const raiz = repo();
+  const tag = `${Date.now()}-${Math.random()}`;
+  const [A, B, C, D] = ['a', 'b', 'c', 'd'].map((s) => `autor-${s}-${tag}`);
+  const evento = (sid, extra = {}) => JSON.stringify({ session_id: sid, cwd: raiz, ...extra });
+  const abrir = (sid) => {
+    assert.equal(rodar('session-write-journal.mjs', ['--session-start'], raiz, {}, evento(sid, { source: 'startup' })).status, 0);
+    return rodar('context-maps.mjs', ['--session-start'], raiz, { CLAUDE_CODE_SESSION_ID: sid }, evento(sid));
+  };
+  const parar = (sid) => rodar('context-maps.mjs', ['--stop-report'], raiz, { CLAUDE_CODE_SESSION_ID: sid }, evento(sid));
+  try {
+    abrir(A);
+    abrir(B);
+    // A edita src/a.js pelo Edit: o par Pre/PostToolUse grava a autoria de A.
+    const tool = { tool_name: 'Edit', tool_use_id: `t-${tag}`, tool_input: { file_path: join(raiz, 'src', 'a.js') } };
+    assert.equal(rodar('session-write-journal.mjs', ['--pre-tool-use'], raiz, {}, evento(A, tool)).stdout, '');
+    appendFileSync(join(raiz, 'src', 'a.js'), 'export function beta() {}\n');
+    assert.equal(rodar('session-write-journal.mjs', ['--post-tool-use'], raiz, {}, evento(A, { ...tool, tool_response: { success: true } })).stdout, '');
+
+    const stopB = parar(B);
+    assert.equal(stopB.status, 0);
+    assert.equal(stopB.stdout.trim(), '', `B não editou nada e não pode receber aviso: ${stopB.stdout}`);
+    const stopA = parar(A);
+    assert.match(JSON.parse(stopA.stdout).hookSpecificOutput.additionalContext, /minha-area[\s\S]*a\.js/, 'A editou: o Stop de A avisa');
+
+    // C abre depois da edição de A: só a linha informativa, sem pedido de revisão.
+    const ctxC = JSON.parse(abrir(C).stdout).hookSpecificOutput.additionalContext;
+    assert.match(ctxC, /1 map\(s\) out of date from changes in the repo \(\[[^\]]+\] minha-area\)/);
+    assert.doesNotMatch(ctxC, /review the map|bump verified_at|source_digest/);
+    // Com CONTEXT_TOOLS_MAP_NOTICE=quiet o início não injeta nada.
+    const quieto = rodar('context-maps.mjs', ['--session-start'], raiz, { CLAUDE_CODE_SESSION_ID: C, CONTEXT_TOOLS_MAP_NOTICE: 'quiet' }, evento(C));
+    assert.equal(quieto.status, 0);
+    assert.equal(quieto.stdout.trim(), '');
+
+    // D muda o arquivo por fora (sed, script): sem autoria, ninguém recebe aviso no Stop...
+    abrir(D);
+    appendFileSync(join(raiz, 'src', 'a.js'), 'export function gama() {}\n');
+    assert.equal(parar(D).stdout.trim(), '', 'mudança sem autoria não vira aviso');
+    // ...mas a pendência segue no health.
+    assert.match(rodar('health.mjs', [], raiz).stdout, /minha-area/);
+  } finally { rmSync(raiz, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); }
 });

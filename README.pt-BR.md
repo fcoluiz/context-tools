@@ -85,6 +85,13 @@ sozinho ao passar do limite — e não grava prompt de retomada. Sem esse arquiv
 Um host que abre a sessão nova por conta própria passa `CONTEXT_TOOLS_HOST_CONTINUATION=1`: aí também
 não há oferta, só uma linha de custo, e o handoff segue disponível para o host pedir.
 
+O pedido de "revise o mapa" vai só para a sessão que editou os arquivos cobertos (um diário de
+escrita por sessão), então sessões que dividem um worktree não recebem o aviso umas das outras; no
+início da sessão, mapa defasado é uma linha informativa, e `CONTEXT_TOOLS_MAP_NOTICE=quiet` a cala.
+Quando um subagente `ct-*` termina, o plugin grava uma economia **estimada** num livro `savings@1`:
+as requisições dele vezes o contexto principal que não precisou ser relido. A regra está na
+[referência](docs/reference.pt-BR.md#os-hooks).
+
 ## Instalar ou atualizar
 
 Um comando, sem nada para responder. Ele instala o context-tools para **os dois agentes** (Claude

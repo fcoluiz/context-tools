@@ -3,7 +3,7 @@
 // correspondente já aconteceu, ou porque nada no repositório a impediria de acontecer.
 
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
@@ -73,6 +73,11 @@ test('todos os catálogos de idioma têm exatamente as mesmas chaves', () => {
 
 // Os três manifestos de hooks descrevem o MESMO conjunto de ferramentas em três grafias de
 // caminho. Já dessincronizaram uma vez (e94f455, "align Codex plugin and standalone hooks").
+test('nenhum arquivo de teste mora em hooks/, que o host copia inteiro para o plugin', () => {
+  const tests = readdirSync(join(ROOT, 'hooks'), { recursive: true }).map(String).filter((file) => /\.(?:test|spec)\.[cm]?[jt]sx?$/.test(file));
+  assert.deepEqual(tests, [], 'mova para tests/');
+});
+
 test('os três manifestos de hooks cobrem o mesmo conjunto de scripts', () => {
   const scriptsDe = (manifesto) => {
     const hooks = readJson(...manifesto).hooks;
@@ -154,13 +159,29 @@ test('PreToolUse dispara em Grep no Claude e em Bash no Codex, de propósito', (
   // comando Bash da sessão.
   const bash = readJson('hooks', 'hooks.json').hooks.PreToolUse.find((grupo) => grupo.matcher === 'Bash');
   assert.ok(bash, 'o Claude precisa interceptar grep/rg digitados no Bash');
-  assert.deepEqual(bash.hooks.map((hook) => hook.if).sort(), ['Bash(cat *)', 'Bash(grep *)', 'Bash(head *)', 'Bash(nl *)', 'Bash(rg *)', 'Bash(sed -n *)']);
-  assert.ok(bash.hooks.every((hook) => /pre-tool\.mjs/.test(hook.command)));
+  // O diário de escrita entra no mesmo grupo, só para o Bash que chama tracked-edit.
+  assert.deepEqual(bash.hooks.map((hook) => hook.if).sort(), ['Bash(*tracked-edit.mjs* --context-tools-edit=*)', 'Bash(cat *)', 'Bash(grep *)', 'Bash(head *)', 'Bash(nl *)', 'Bash(rg *)', 'Bash(sed -n *)']);
+  assert.ok(bash.hooks.every((hook) => /(?:pre-tool|session-write-journal)\.mjs/.test(hook.command)));
   for (const manifesto of [['hooks', 'codex-hooks.json'], ['.codex', 'hooks.json']]) {
     const alternativas = matcherDoPreTool(...manifesto).split('|');
     assert.ok(alternativas.includes('Bash'), `${manifesto.join('/')}: pre-tool precisa disparar em Bash`);
     assert.ok(!alternativas.includes('Grep'), `${manifesto.join('/')}: o Codex não expõe uma tool Grep`);
   }
+});
+
+test('o filtro if do diário casa com o comando tracked-edit documentado, e só com ele', () => {
+  // `*` do `if` casa qualquer sequência; o resto é literal. Uma aspa entre `.mjs` e o espaço já
+  // bastou para o filtro nunca disparar.
+  const casa = (glob, command) => new RegExp(`^${glob.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*')}$`, 's').test(command);
+  const filtros = Object.values(readJson('hooks', 'hooks.json').hooks).flat().flatMap((grupo) => grupo.hooks)
+    .filter((hook) => /session-write-journal\.mjs/.test(hook.command) && hook.if).map((hook) => hook.if.replace(/^Bash\((.*)\)$/s, '$1'));
+  assert.equal(filtros.length, 3, 'Pre, Post e PostToolUseFailure');
+  const documentados = ['reference.md', 'reference.pt-BR.md'].map((doc) => readFileSync(join(ROOT, 'docs', doc), 'utf8').match(/`(node "\$\{PLUGIN_ROOT\}\/scripts\/tracked-edit\.mjs" --context-tools-edit=[^`]+)`/)?.[1]);
+  for (const command of [...documentados, 'node C:/x/scripts/tracked-edit.mjs --context-tools-edit=abc -- node e.js']) {
+    assert.ok(command, 'comando documentado em docs/reference*.md');
+    for (const filtro of filtros) assert.ok(casa(filtro, command), `${filtro} ≠ ${command}`);
+  }
+  for (const filtro of filtros) assert.ok(!casa(filtro, 'npm test') && !casa(filtro, 'grep tracked-edit.mjs src'));
 });
 
 test('o exemplo da GitHub Action nos READMEs aponta para a versão publicada', () => {

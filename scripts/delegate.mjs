@@ -32,9 +32,37 @@ function readStdin(timeoutMs = 2000) {
   });
 }
 
-async function hook() {
+/**
+ * SubagentStop de um agente `ct-*` (Claude): grava no livro-razão `savings@1` a leitura que a sessão
+ * principal deixou de fazer (`delegationReadSaving`). Outros subagentes não contam: não foi o plugin
+ * que delegou.
+ */
+async function subagentStop(raw) {
+  let event = {};
+  try { event = JSON.parse(raw) || {}; } catch { return 0; }
+  if (!/(?:^|:)ct-(?:explorer|verifier|map-keeper|translator|executor)$/.test(String(event.agent_type || ''))) return 0;
+  const sid = event.session_id;
+  const mainPath = event.transcript_path;
+  if (typeof sid !== 'string' || typeof mainPath !== 'string' || !mainPath) return 0;
+  const { dirname, join } = await import('node:path');
+  const agentPath = typeof event.agent_transcript_path === 'string' && event.agent_transcript_path
+    ? event.agent_transcript_path
+    : (typeof event.agent_id === 'string' && /^[\w.-]{1,200}$/.test(event.agent_id) ? join(dirname(mainPath), sid, 'subagents', `agent-${event.agent_id}.jsonl`) : null);
+  if (!agentPath) return 0;
+  // Transcript enorme não cabe nos 10 s do hook: sem leitura, sem linha (a estimativa erra para menos).
+  const { statSync } = await import('node:fs');
+  const size = (path) => { try { return statSync(path).size; } catch { return 0; } };
+  if (size(mainPath) + size(agentPath) > 48 * 1024 * 1024) return 0;
+  const { requestsOf, delegationReadSaving } = await import('./lib/delegation-report.mjs');
+  const { registrarEconomia } = await import('./lib/savings.mjs');
+  registrarEconomia(sid, 'delegacao', delegationReadSaving(requestsOf(mainPath).requests, requestsOf(agentPath).requests));
+  return 0;
+}
+
+async function hook(kind) {
   // Nenhum import antes daqui: este caminho roda em todo Edit e todo Bash do Claude.
   const raw = await readStdin();
+  if (kind === 'subagent-stop') return subagentStop(raw);
   // Sem `ct-` no evento, não há papel a travar: nem o JSON é lido.
   if (!/ct-(?:explorer|verifier|map-keeper|translator|executor)/i.test(raw)) return 0;
   let event = {};
@@ -54,7 +82,7 @@ async function main() {
   const args = process.argv.slice(2);
   const hookKind = flag(args, 'hook');
   if (hookKind) {
-    try { return await hook(); } catch { return 0; } // M4: a trava nunca derruba a ferramenta.
+    try { return await hook(hookKind); } catch { return 0; } // M4: a trava nunca derruba a ferramenta.
   }
   const { resolveRoot, loadConfig, runtimeHost } = await import('./lib/roots.mjs');
   const { detectLang } = await import('./lib/i18n.mjs');

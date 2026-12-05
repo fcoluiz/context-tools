@@ -8,6 +8,41 @@ reconstructed from git history.
 
 ## [Unreleased]
 
+### Added
+- **Savings ledger `savings@1`.** When a `ct-*` subagent finishes (`SubagentStop`, Claude), one JSON
+  line goes to `<CLAUDE_CONFIG_DIR or ~/.claude>/context-tools/savings/<session id>.jsonl` with
+  `kind: "delegacao"` and an **estimate** in tokens of the context the main session did not read:
+  the subagent's requests times (main context at the start − the subagent's first context), from the
+  local transcripts. A value above 10M tokens is capped, not dropped; transcripts over 48 MB are
+  skipped. Append only, no conversation text, read by Remote Claude. Map answers and
+  context cuts are not recorded (no honest estimate; the host measures cuts). Format locked in
+  `tests/delegacao.test.mjs`.
+- **`CONTEXT_TOOLS_MAP_NOTICE=quiet`**: the context-map `SessionStart` hook injects nothing. Meant
+  for a host's child sessions that share a worktree; without the variable nothing changes.
+
+### Changed
+- **The stale-map warning goes only to the session that edited.** Claude Code now feeds the same
+  per-session write journal as Codex (`session-write-journal.mjs` on `SessionStart` and around
+  Edit/Write/MultiEdit/NotebookEdit), and the `Stop` lists only the files in this session's journal,
+  so sessions sharing a worktree no longer get "review the map" for each other's edits. A session
+  started before the journal existed keeps the git baseline. A failed or denied edit (no
+  `PostToolUse`; `PostToolUseFailure` is handled) does not erase the authorship of the next edit of
+  the same file, in this session or (once over a minute old with the file untouched) in another one,
+  and an edit whose content mentions `error` is not taken as a failed tool. Shell
+  edits through `tracked-edit` are journaled (a `Bash` hook gated by `if`, so other commands start no
+  extra process); any other shell edit warns nobody at `Stop` and still shows in `health`. At
+  session start a stale map is now one informative line ("N map(s) out of date …; review only if
+  you will work in those areas") instead of a review request. Compact and resume keep the session's
+  journal. Covered in `tests/hooks-e2e.test.mjs` (two sessions, one worktree) and
+  `tests/review-lifecycle.test.mjs`.
+
+### Fixed
+- **Test files stay out of the plugin bundle and out of the missing-doc notice.** The band test moved
+  from `hooks/band/` to `tests/band/`, so a host that vendors `hooks/` no longer copies it, and the
+  `Stop` notice "Changed code has no related ai-context document" skips test files (`*.test.*`,
+  `*.spec.*`, `tests/` folders). `tests/invariantes.test.mjs` fails if a test file lands in `hooks/`
+  again.
+
 ## [2.20.0] — 2026-11-30
 
 ### Added

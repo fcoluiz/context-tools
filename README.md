@@ -363,6 +363,14 @@ declared scope, and `ct delegate report` to measure what each subagent cost agai
 doing the same work in the main context (`--days=30` sums the period by agent type and model). Same agents and guard on Claude and Codex; see
 [the reference](docs/reference.md#cheap-subagents-delegate).
 
+## Prompt cache for code that calls an LLM
+
+A second skill, `llm-prompt-cache`, is for projects that call a model through an API (Anthropic,
+OpenAI, DeepSeek or compatible): how to order the prompt so the cached prefix survives, the silent
+breakers (a timestamp at the top, unsorted lists, a changing tool list), how to read hits and misses
+from each provider's `usage` fields, and a test that locks the prefix. It loads only when the
+work is about such a call; see [the reference](docs/reference.md#prompt-cache-for-code-that-calls-an-llm).
+
 ## In a team: knowledge left behind in a pull request
 
 Maps and `ai-context/` documents committed to the repository are shared knowledge — and they only

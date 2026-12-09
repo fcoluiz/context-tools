@@ -8,6 +8,16 @@ reconstructed from git history.
 
 ## [Unreleased]
 
+### Added
+- **Skill `llm-prompt-cache`** for code that calls a model API (Anthropic, OpenAI, DeepSeek or
+  compatible): prompt order that keeps the cached prefix (fixed global → fixed per tenant → per call
+  → current message), the silent prefix breakers, the TTL check after long pauses, which `usage`
+  fields report cache hits per provider and how to compute the hit rate, a checklist, and a test that
+  locks the prefix. Provider facts verified against the official docs on 2026-12-08; unconfirmed
+  ones are marked "conferir"; no prices. Ships with the plugin; the standalone install still copies
+  only the `context-tools` skill. Description and body capped in `tests/orcamento.test.mjs`, plus a
+  trigger eval in `evals/acionamento/llm-cache-prompt`.
+
 ## [2.21.0] — 2026-12-05
 
 ### Added

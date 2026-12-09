@@ -371,6 +371,14 @@ uma estimativa do mesmo trabalho no contexto principal (`--days=30` soma o perí
 e modelo). Mesmos agentes e mesma trava no Claude e no
 Codex; veja [a referência](docs/reference.pt-BR.md#subagentes-baratos-delegate).
 
+## Cache de prompt em código que chama LLM
+
+Uma segunda skill, `llm-prompt-cache`, serve a projetos que chamam um modelo por API (Anthropic,
+OpenAI, DeepSeek ou compatível): como ordenar o prompt para o prefixo em cache sobreviver, o que o
+quebra sem ninguém ver (hora no começo, lista sem ordem, lista de ferramentas que muda), como ler
+acerto e falta nos campos de `usage` de cada provedor e um teste que trava o prefixo. Só carrega
+quando o trabalho é sobre uma chamada dessas; veja [a referência](docs/reference.pt-BR.md#cache-de-prompt-em-código-que-chama-llm).
+
 ## Em equipe: conhecimento deixado para trás num pull request
 
 Mapas e documentos `ai-context/` commitados no repositório são conhecimento compartilhado — e só

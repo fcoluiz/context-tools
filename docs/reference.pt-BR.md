@@ -1363,6 +1363,22 @@ node scripts/ct.mjs brief "rode os testes" --role=verifier --test="npm test"
 node scripts/ct.mjs delegate report
 ```
 
+## Cache de prompt em código que chama LLM
+
+`skills/llm-prompt-cache/` é independente das ferramentas de navegação: ensina o agente que escreve
+código que chama a API de um modelo a manter o cache de prompt do provedor funcionando. O corpo da
+skill traz a regra comum (só o prefixo idêntico byte a byte é reaproveitado), a ordem fixo global →
+fixo por tenant → por chamada → mensagem atual, o que quebra o prefixo em projetos reais, a conta do
+TTL (queda depois de pausa maior que o TTL é o TTL, não o seu código), o que gravar por chamada e um
+checklist. Duas referências carregam sob demanda: `provedores.md` (`cache_control` da Anthropic e
+os TTLs de 5 min e 1 h, cache automático e retenção da OpenAI, hit/miss do DeepSeek; os campos de
+`usage` e a fórmula de acerto de cada um, conferidos nas docs oficiais em 2026-12-08, com o que não
+foi confirmado marcado "conferir") e `teste-prefixo.md` (um teste que monta a requisição com hora,
+usuário, histórico e ordem do banco diferentes e confere que o prefixo comum alcança o primeiro
+campo variável). Sem preços: mudam, e a skill manda conferir a página do provedor. A skill vem com o
+plugin (Claude e Codex); a instalação standalone copia só a skill `context-tools`. O texto é em
+português, como a skill principal, e `tests/orcamento.test.mjs` limita a descrição e o corpo.
+
 ## Configuração
 
 Nenhuma é necessária. Detecta raiz, layout (repo único ou workspace multi-repo) e pastas de doc.

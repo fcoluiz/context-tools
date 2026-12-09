@@ -8,6 +8,8 @@ reconstructed from git history.
 
 ## [Unreleased]
 
+## [2.22.0] — 2026-12-09
+
 ### Added
 - **Skill `llm-prompt-cache`** for code that calls a model API (Anthropic, OpenAI, DeepSeek or
   compatible): prompt order that keeps the cached prefix (fixed global → fixed per tenant → per call

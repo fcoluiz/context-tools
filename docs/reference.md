@@ -1386,6 +1386,22 @@ node scripts/ct.mjs brief "run the tests" --role=verifier --test="npm test"
 node scripts/ct.mjs delegate report
 ```
 
+## Prompt cache for code that calls an LLM
+
+`skills/llm-prompt-cache/` is independent of the code-navigation tools: it teaches an agent writing
+code that calls a model API to keep the provider's prompt cache working. The skill body has the
+common rule (only the byte-identical prefix is reused), the order fixed global → fixed per tenant →
+per call → current message, the breakers seen in real projects, the TTL check (a drop after a pause
+longer than the TTL is the TTL, not your code), what to record per call, and a checklist. Two
+references load on demand: `provedores.md` (Anthropic `cache_control` and its 5 min / 1 h TTLs,
+OpenAI automatic caching and retention, DeepSeek hit/miss; each provider's usage fields and
+hit-rate formula, verified against the official docs on 2026-12-08, anything unconfirmed marked
+"conferir") and `teste-prefixo.md` (a test that builds the request with a different time, user,
+history and database order and asserts the common prefix reaches the first variable field). No
+prices: they change, and the skill says to check the provider's page. The skill ships with the
+plugin (Claude and Codex); the standalone install copies only the `context-tools` skill. Its text
+is in Portuguese, like the main skill, and `tests/orcamento.test.mjs` caps its description and body.
+
 ## Configuration
 
 None is required. It detects the root, the layout (single repo or multi-repo workspace), and

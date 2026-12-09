@@ -51,6 +51,21 @@ test('descrição da skill (vai em todo prompt) e corpo da skill têm teto', () 
   }
 });
 
+test('skill llm-prompt-cache: descrição e corpo têm teto, referências citadas existem', () => {
+  const skill = read('skills', 'llm-prompt-cache', 'SKILL.md');
+  assert.match(skill, /^---\nname: llm-prompt-cache\n/, 'o name do frontmatter difere do diretório');
+  const description = skill.match(/^description:\s*(.*)$/m)?.[1] || '';
+  // 2026-12-08: medido ~330 caracteres na descrição e ~5.900 no corpo.
+  assert.ok(description.length <= 360, `descrição com ${description.length} chars (teto 360)`);
+  assert.ok(skill.length <= 6200, `SKILL.md com ${skill.length} chars (teto 6.200)`);
+  const citadas = [...new Set([...skill.matchAll(/`references\/([\w-]+\.md)`/g)].map((m) => m[1]))].sort();
+  assert.deepEqual(readdirSync(join(ROOT, 'skills', 'llm-prompt-cache', 'references')).sort(), citadas);
+  for (const ref of citadas) {
+    const texto = read('skills', 'llm-prompt-cache', 'references', ref);
+    assert.ok(texto.length <= 5000, `references/${ref} com ${texto.length} chars (teto 5.000)`);
+  }
+});
+
 test('referências da skill seguem o formato combinado', () => {
   const dir = ['skills', 'context-tools', 'references'];
   // As de área dizem como conferir o trabalho: sem "Verificar", o agente para no "escrevi".

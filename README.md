@@ -42,6 +42,7 @@ The individual scripts keep working exactly as before.
 | who uses X, and from which function? | `ct refs <name> [--strings]` |
 | where on screen is "Customer code", and what code reads it? (Delphi) | `ct ui <text on screen>` |
 | what is at stake before I change X? | `ct impact <symbol-or-file>` |
+| which file will two parallel sessions both touch? | `ct impact --front=<id>:<seeds> --front=…` |
 | what does this project look like? | `ct overview` |
 | how do I navigate this huge file? | `ct outline <file> [filter]` |
 | what changes together with this file? | `ct coupling <file>` |

@@ -52,6 +52,7 @@ O custo não é ler o arquivo. É **procurar onde a coisa está**, sessão após
 | que controle de formulário mostra este texto, e que código o usa? (Delphi) | `ui.mjs <texto da tela> [--in=<formulário>] [--all] [--json]` |
 | como é este projeto? | `overview.mjs [--json] [--budget=N]` |
 | o que está em jogo antes de mudar X? | `impact.mjs <símbolo-ou-arquivo> [--budget=N] [--json]` |
+| que arquivo duas frentes de um lote vão tocar? | `impact.mjs --front=<id>:<sementes> … [--json]` ou `--fronts=<arquivo.json>` |
 | como navego este arquivo gigante? | `outline.mjs <arquivo> [filtro]` |
 | o que muda junto com este arquivo? | `coupling.mjs <arquivo>` |
 | esta documentação ainda é verdade? | `audit-docs.mjs [--strict]` |
@@ -177,6 +178,21 @@ sentido "mexer NESTE leva o outro"), os testes relacionados e o comando de teste
 mapas de contexto e documentos `ai-context` que citam o arquivo — dizendo se a fonte que eles
 revisaram ainda é a de hoje (por fingerprint) ou se não dá para saber. Cada seção diz de onde veio e
 o que não sabe; seção cortada pelo orçamento é anunciada.
+
+**`impact --front`** planeja um lote de sessões em paralelo antes de abri-las. Cada
+`--front=<id>:<semente>,<semente>` (ou `--fronts=<arquivo.json|->` com `[{ "id", "desc", "seeds" }]`)
+é uma frente; semente é um arquivo do projeto, um símbolo (os arquivos da definição) ou uma palavra
+que nomeia um mapa de contexto (pelo `area:`, nome do arquivo ou título — os arquivos que ele
+cobre). Os arquivos diretos trazem também o que o git diz que muda junto com eles. A saída é uma
+tabela markdown frente → arquivo → por quê, depois os arquivos previstos em mais de uma frente, o
+conflito mais firme primeiro, e as sementes que não acharam nada; `--json` dá o mesmo para quem
+grava. Palavra da `desc` só vale como símbolo se tem cara de identificador (`buildImpact`,
+`MAX_X`): "pedido" numa frase não puxa a classe `Pedido`. É previsão pelo nome e pelo histórico —
+sem rede, sem modelo, sem garantia.
+
+```
+ct impact --front=api:src/routes/pedido.ts,criarPedido --front=tela:"tela de pedido"
+```
 
 **`why`** é a única que não pergunta sobre o estado do código, e sim sobre as **decisões** que o
 produziram — a pergunta em que ler mais código não ajuda, porque a resposta não está lá. Usa

@@ -43,6 +43,7 @@ caminho). Os scripts individuais continuam funcionando como antes.
 | quem usa X, e de qual função? | `ct refs <nome> [--strings]` |
 | onde fica na tela "Código do cliente", e que código o lê? (Delphi) | `ct ui <texto da tela>` |
 | o que está em jogo antes de mudar X? | `ct impact <símbolo-ou-arquivo>` |
+| que arquivo duas sessões em paralelo vão tocar? | `ct impact --front=<id>:<sementes> --front=…` |
 | como é este projeto? | `ct overview` |
 | como navegar este arquivo enorme? | `ct outline <arquivo> [filtro]` |
 | o que muda junto com este arquivo? | `ct coupling <arquivo>` |

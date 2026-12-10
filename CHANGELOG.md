@@ -8,6 +8,8 @@ reconstructed from git history.
 
 ## [Unreleased]
 
+## [2.23.0] — 2026-12-10
+
 ### Added
 - **`ct impact --front=<id>:<seeds>`** (or `--fronts=<file.json|->` with `[{ id, desc, seeds }]`):
   files forecast per front of a parallel batch, before the sessions are opened. Each seed resolves

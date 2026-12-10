@@ -274,22 +274,129 @@ export function metricasDaSessao(caminho) {
  */
 function erroExato(valor, max = 180) {
   const texto = Array.isArray(valor) ? valor.map((x) => (x && x.text) || '').join(' ') : valor;
-  const limpo = sanitizeModelText(texto, Number.MAX_SAFE_INTEGER);
+  const limpo = sanitizeModelText(semSegredos(texto), Number.MAX_SAFE_INTEGER);
   if (limpo.length <= max) return limpo;
   const cauda = Math.floor(max * 0.6);
   return `${limpo.slice(0, max - cauda - 3)}...${limpo.slice(-cauda)}`;
 }
 
-/** Fatos mecânicos do transcript; não interpreta intenção nem tenta preencher hipóteses. */
-export function fatosDaSessao(caminho) {
+/**
+ * Quanto do FIM do transcript `fatosDaSessao` lê. Uma sessão longa passa de dezenas de MB, e o que
+ * o handoff precisa (últimos comandos git, última lista de tarefas, falhas recentes) está no fim:
+ * 4 MB cobrem as últimas centenas de chamadas de ferramenta. Mesma régua do Remote Claude.
+ */
+export const FATOS_CAUDA_BYTES = 4 * 1024 * 1024;
+/** Comandos git/gh guardados, do mais antigo para o mais recente. */
+const MAX_GIT = 20;
+const MAX_TAREFAS = 30;
+const COMANDO_CHARS = 240;
+const SAIDA_CHARS = 400;
+const TAREFA_CHARS = 200;
+/** `git` ou `gh` como comando: no começo, ou depois de espaço, `;`, `&`, `|` ou `(`. */
+const COMANDO_GIT = /(?:^|[\s;&|(])(?:git|gh)(?:\.exe)?\s/;
+const FERRAMENTAS_DE_SHELL = new Set(['Bash', 'bash', 'PowerShell', 'shell_command']);
+
+/**
+ * Segredos que costumam aparecer em comando e saída de terminal, trocados por `***`. O handoff vai
+ * para um arquivo e para o prompt de outra sessão: um `gh auth status -t` ou um `curl -H` copiado do
+ * transcript não pode levar o token junto. Erra para o lado de ESCONDER (`max_tokens=5000` vira
+ * `max_tokens=***`): perder um número aqui custa pouco, vazar uma chave custa muito.
+ */
+const SEGREDOS = [
+  [/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g, '***'],
+  [/\b(?:gh[pousr]_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{16,})/g, '***'],
+  [/\bsk-[A-Za-z0-9_-]{16,}/g, '***'],
+  [/\bAKIA[0-9A-Z]{16}\b/g, '***'],
+  [/\bxox[abprs]-[A-Za-z0-9-]{10,}/g, '***'],
+  [/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g, '***'],
+  [/\b(Bearer|Basic|token)\s+[A-Za-z0-9._~+/=-]{12,}/gi, '$1 ***'],
+  [/(\b[a-z][a-z0-9+.-]*:\/\/)[^\s/:@]+:[^\s/@]+@/gi, '$1***@'],
+  [/(--?[A-Za-z-]*(?:token|password|passwd|secret|api-?key)[A-Za-z-]*)(\s+|=)(?!-)("[^"]*"|'[^']*'|\S+)/gi, '$1$2***'],
+  [/([A-Za-z0-9_.-]*(?:token|secret|passw(?:or)?d|senha|api[_-]?key|access[_-]?key|private[_-]?key|credential)[A-Za-z0-9_.-]*["']?\s*[:=]\s*)(["']?)[^\s"',;&]{3,}\2/gi, '$1$2***$2'],
+];
+
+/** O texto com os segredos reconhecíveis trocados por `***`. Ver `SEGREDOS`. */
+export function semSegredos(texto) {
+  let out = String(texto ?? '');
+  for (const [re, troca] of SEGREDOS) out = out.replace(re, troca);
+  return out;
+}
+
+/** Texto vindo do modelo ou de uma saída: sem segredo, numa linha, cortado. Redige ANTES de cortar. */
+const umaLinha = (valor, max) => sanitizeModelText(semSegredos(valor), max);
+
+/**
+ * O fim do arquivo, até `maxBytes`. Quando corta, descarta a primeira linha (pega no meio, não é
+ * JSON) e marca `parcial`.
+ */
+function lerCauda(caminho, maxBytes) {
+  return safe(() => {
+    const fd = openSync(caminho, 'r');
+    try {
+      const tamanho = statSync(caminho).size;
+      const len = Math.min(tamanho, maxBytes);
+      const buf = Buffer.alloc(len);
+      readSync(fd, buf, 0, len, tamanho - len);
+      let texto = buf.toString('utf8');
+      const parcial = len < tamanho;
+      if (parcial) texto = texto.slice(texto.indexOf('\n') + 1);
+      return { texto, parcial };
+    } finally { closeSync(fd); }
+  }, null);
+}
+
+/** O texto de um `tool_result` do Claude Code: string, ou blocos `{ type: "text" }`. */
+const textoDoResultado = (content) => typeof content === 'string' ? content
+  : Array.isArray(content) ? content.map((b) => (b && b.type === 'text' ? String(b.text ?? '') : '')).join('\n') : '';
+
+/** O comando de um `CommandExecution` do Codex: `[shell, "-Command", "<comando>"]` vira só o comando. */
+function comandoCodex(cmd) {
+  if (typeof cmd === 'string') return cmd;
+  if (!Array.isArray(cmd)) return '';
+  const partes = cmd.map(String);
+  const i = partes.findIndex((x) => /^-(?:c|lc|Command)$/i.test(x));
+  return i >= 0 && i < partes.length - 1 ? partes.slice(i + 1).join(' ') : partes.join(' ');
+}
+
+/**
+ * Fatos mecânicos do transcript; não interpreta intenção nem tenta preencher hipóteses.
+ *
+ * Lê só os últimos `caudaBytes` (ver `FATOS_CAUDA_BYTES`): numa sessão longa, contagens e listas
+ * passam a ser do trecho final, e `parcial` diz quando isso aconteceu. `metricasDaSessao` e
+ * `edicoesDepoisDe` continuam lendo o arquivo inteiro: os totais de custo e a âncora do
+ * preenchimento do handoff ficariam errados com um corte.
+ *
+ * Entradas de subagente (`isSidechain`) ficam de fora: o que o subagente rodou não é estado da sessão.
+ *
+ * `git`: os últimos comandos git/gh, mais antigo primeiro, com o começo da saída. No Claude Code,
+ * casa `tool_use.id` com `tool_result.tool_use_id`; no Codex, usa o `CommandExecution` concluído,
+ * que traz comando e saída juntos. `tarefas`: a última lista do `TodoWrite`, ou as tarefas de
+ * `TaskCreate`/`TaskUpdate` (vale a fonte usada por último); só Claude Code.
+ */
+export function fatosDaSessao(caminho, { caudaBytes = FATOS_CAUDA_BYTES } = {}) {
   if (!caminho) return null;
-  const bruto = safe(() => readFileSync(caminho, 'utf8'), null);
-  if (!bruto) return null;
+  const lido = lerCauda(caminho, caudaBytes);
+  if (!lido || !lido.texto) return null;
   const ferramentas = new Set();
   const edicoes = new Set();
   const falhas = [];
+  const git = [];
+  const gitPorId = new Map();
+  let todos = null;
+  const criadas = new Map();          // tool_use.id do TaskCreate → assunto
+  const tarefas = new Map();          // id da tarefa → { texto, status }
+  let fonteTarefas = null;
   let comandos = 0;
   let mensagens = 0;
+  const registrarGit = (id, comando, saida) => {
+    const g = { comando: umaLinha(comando, COMANDO_CHARS), saida: saida ? umaLinha(saida, SAIDA_CHARS) : '' };
+    git.push(g);
+    if (id) gitPorId.set(id, g);
+    if (git.length > MAX_GIT) {
+      const velho = git.shift();
+      for (const [k, v] of gitPorId) if (v === velho) gitPorId.delete(k);
+    }
+  };
   const registrarConteudo = (content) => {
     if (!Array.isArray(content)) return;
     for (const c of content) {
@@ -297,15 +404,36 @@ export function fatosDaSessao(caminho) {
       const nome = c.name || c.tool_name;
       if (nome) ferramentas.add(sanitizeModelText(nome, 60));
       const entrada = c.input || c.tool_input || {};
-      if (nome === 'Bash' || nome === 'bash' || nome === 'shell_command') comandos++;
+      if (FERRAMENTAS_DE_SHELL.has(nome)) {
+        comandos++;
+        if (typeof entrada.command === 'string' && COMANDO_GIT.test(` ${entrada.command}`)) {
+          registrarGit(c.id ? String(c.id) : null, entrada.command, '');
+        }
+      }
       const arq = entrada.file_path || entrada.path || entrada.file;
       if (arq && /edit|write|notebook|multi/i.test(String(nome || ''))) edicoes.add(sanitizeModelText(arq, 180));
+      if (nome === 'TodoWrite' && Array.isArray(entrada.todos)) {
+        todos = entrada.todos.filter((x) => x && typeof x.content === 'string')
+          .map((x) => ({ texto: umaLinha(x.content, TAREFA_CHARS), status: sanitizeModelText(x.status || '', 20) }));
+        fonteTarefas = 'todo';
+      } else if (nome === 'TaskCreate' && typeof entrada.subject === 'string' && c.id) {
+        criadas.set(String(c.id), umaLinha(entrada.subject, TAREFA_CHARS));
+      } else if (nome === 'TaskUpdate' && (typeof entrada.taskId === 'string' || typeof entrada.taskId === 'number')) {
+        const id = String(entrada.taskId);
+        const tarefa = tarefas.get(id);
+        if (tarefa && entrada.status === 'deleted') tarefas.delete(id);
+        else if (tarefa) {
+          if (typeof entrada.status === 'string') tarefa.status = sanitizeModelText(entrada.status, 20);
+          if (typeof entrada.subject === 'string') tarefa.texto = umaLinha(entrada.subject, TAREFA_CHARS);
+        }
+        fonteTarefas = 'task';
+      }
     }
   };
-  for (const linha of bruto.split('\n')) {
+  for (const linha of lido.texto.split('\n')) {
     if (!linha.trim()) continue;
     const o = safe(() => JSON.parse(linha), null);
-    if (!o) continue;
+    if (!o || o.isSidechain === true) continue;
     if (o.type === 'assistant') {
       mensagens++;
       registrarConteudo(o.message && o.message.content);
@@ -314,19 +442,31 @@ export function fatosDaSessao(caminho) {
     if (result && (result.is_error || result.isError || result.error)) {
       falhas.push(erroExato(result.error || result.content || 'tool failure'));
     }
-    // Claude Code: o resultado com erro vem DENTRO da mensagem do usuário, como bloco `tool_result`.
+    // Claude Code: o resultado vem DENTRO da mensagem do usuário, como bloco `tool_result`.
     if (o.type === 'user' && Array.isArray(o.message && o.message.content)) {
       for (const c of o.message.content) {
-        if (c && c.type === 'tool_result' && c.is_error) falhas.push(erroExato(c.content || 'tool failure'));
+        if (!c || c.type !== 'tool_result') continue;
+        if (c.is_error) falhas.push(erroExato(c.content || 'tool failure'));
+        const id = typeof c.tool_use_id === 'string' ? c.tool_use_id : null;
+        if (!id) continue;
+        const g = gitPorId.get(id);
+        if (g) g.saida = umaLinha(textoDoResultado(c.content), SAIDA_CHARS);
+        const assunto = criadas.get(id);
+        const n = assunto !== undefined ? /^Task #(\w+)/.exec(textoDoResultado(c.content).trim()) : null;
+        if (n) { tarefas.set(n[1], { texto: assunto, status: 'pending' }); fonteTarefas = 'task'; }
       }
     }
-    // Codex: comando de shell que terminou com código diferente de zero.
+    // Codex: comando de shell concluído, com a saída junto.
     const item = o.payload && o.payload.type === 'item_completed' ? o.payload.item : null;
-    if (item && item.type === 'CommandExecution'
-      && (item.status === 'failed' || (item.exit_code != null && item.exit_code !== 0))) {
-      falhas.push(erroExato(item.aggregated_output || `exit code ${item.exit_code}`));
+    if (item && item.type === 'CommandExecution') {
+      if (item.status === 'failed' || (item.exit_code != null && item.exit_code !== 0)) {
+        falhas.push(erroExato(item.aggregated_output || `exit code ${item.exit_code}`));
+      }
+      const cmd = comandoCodex(item.command);
+      if (cmd && COMANDO_GIT.test(` ${cmd}`)) registrarGit(null, cmd, String(item.aggregated_output || ''));
     }
   }
+  const listaTarefas = fonteTarefas === 'todo' ? (todos || []) : fonteTarefas === 'task' ? [...tarefas.values()] : [];
   return {
     mensagens,
     ferramentas: [...ferramentas].sort().slice(0, 30),
@@ -334,6 +474,9 @@ export function fatosDaSessao(caminho) {
     comandos,
     // As MAIS RECENTES: a falha do começo da sessão quase sempre já foi resolvida.
     falhas: [...new Set(falhas)].slice(-12),
+    git: git.map((g) => ({ ...g })),
+    tarefas: listaTarefas.slice(0, MAX_TAREFAS),
+    parcial: lido.parcial,
   };
 }
 

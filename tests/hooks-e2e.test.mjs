@@ -1863,6 +1863,35 @@ test('E2E: "compactar" entrega um /compact com restrição, erro exato e arquivo
   } finally { s.limpar(); }
 });
 
+test('E2E: o handoff traz a lista de tarefas e os últimos comandos git/gh, antes do bloco volátil', () => {
+  // Push, merge e deploy já feitos são o que a sessão nova mais repete quando o handoff não diz.
+  const s = sessaoComOferta('sessao-git-tarefas');
+  try {
+    const bloco = (content) => JSON.stringify({ type: 'assistant', message: { content } });
+    appendFileSync(join(s.env.CONTEXT_TOOLS_TRANSCRIPTS, 'sessao-git-tarefas.jsonl'), [
+      bloco([{ type: 'tool_use', id: 'p1', name: 'Bash', input: { command: 'git push -u origin feat/x' } }]),
+      JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'p1', content: 'branch feat/x set up to track origin/feat/x' }] } }),
+      bloco([{ type: 'tool_use', id: 'w1', name: 'TodoWrite', input: { todos: [{ content: 'Abrir o PR', status: 'in_progress' }] } }]),
+    ].join('\n') + '\n');
+
+    const r = s.handoff(['--sessao=sessao-git-tarefas']);
+    assert.equal(r.status, 0, r.stderr);
+    const iTarefas = r.stdout.indexOf('## Task list');
+    const iGit = r.stdout.indexOf('## Latest git/gh commands');
+    const iVolatil = r.stdout.lastIndexOf('\n## ');
+    assert.ok(iTarefas > 0 && iGit > 0, `seções ausentes: ${r.stdout}`);
+    assert.ok(iTarefas < iVolatil && iGit < iVolatil, 'o bloco volátil continua sendo o último ##');
+    assert.match(r.stdout, /- \[in_progress\] Abrir o PR/);
+    assert.match(r.stdout, /- `\$ git push -u origin feat\/x`\n {2}→ branch feat\/x set up to track/);
+
+    const prompt = s.handoff(['--sessao=sessao-git-tarefas', '--prompt']);
+    assert.match(prompt.stdout, /git push -u origin feat\/x/, 'o prompt da sessão nova leva os comandos');
+    const compactar = s.handoff(['--sessao=sessao-git-tarefas', '--compactar']);
+    assert.match(compactar.stdout, /Open tasks: Abrir o PR/);
+    assert.match(compactar.stdout, /already run: "git push -u origin feat\/x"/);
+  } finally { s.limpar(); }
+});
+
 test('E2E: bloco volátil velho sai do --compactar (fica a restrição) e é avisado no --prompt', async () => {
   // Preenchido cedo numa sessão longa, o "próximo passo" já foi feito há muitos turnos. A régua é
   // o mtime do handoff contra o timestamp das edições do transcript.

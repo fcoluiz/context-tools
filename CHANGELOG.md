@@ -8,6 +8,15 @@ reconstructed from git history.
 
 ## [Unreleased]
 
+### Added
+- **`ct impact --front=<id>:<seeds>`** (or `--fronts=<file.json|->` with `[{ id, desc, seeds }]`):
+  files forecast per front of a parallel batch, before the sessions are opened. Each seed resolves
+  to a project file, the definition files of a symbol or the files a context map covers (matched by
+  `area:`, file name or title); the direct files bring their git co-change partners. Output: a
+  markdown table front → file → why, the files forecast in more than one front (firmest conflict
+  first) and the seeds that matched nothing; `--json` for whoever records it. Local only: no network,
+  no model. The skill tells the agent to run it when planning parallel sessions.
+
 ## [2.22.0] — 2026-12-09
 
 ### Added

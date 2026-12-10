@@ -39,3 +39,6 @@ ai-context/
 
 # Resultados do `claude plugin eval` (evals/): relatório e JSON de cada rodada, com transcrições.
 evals/results/
+
+# Worktrees de trabalho em paralelo (git worktree add .worktrees/<nome>): cópias locais, fora do git.
+.worktrees/

@@ -49,6 +49,7 @@ the same `grep`s repeated across sessions: knowledge derived, used, and thrown a
 | which form control shows this text, and what code uses it? (Delphi) | `ui.mjs <text on screen> [--in=<form>] [--all] [--json]` |
 | what does this project look like? | `overview.mjs [--json] [--budget=N]` |
 | what is at stake before I change X? | `impact.mjs <symbol-or-file> [--budget=N] [--json]` |
+| which file will two fronts of a batch both touch? | `impact.mjs --front=<id>:<seeds> … [--json]` or `--fronts=<file.json>` |
 | how do I navigate this huge file? | `outline.mjs <file> [filter]` |
 | what changes together with this file? | `coupling.mjs <file>` |
 | why would a file trigger context-map review? | `explain.mjs --file <path> [--json]` |
@@ -183,6 +184,20 @@ output budget, the uses from `refs`, what historically changes together with the
 test command (`verify`), and the context maps and `ai-context` documents that cite the file —
 saying whether the source they reviewed is still today's (by fingerprint) or unknown. Each section
 says where it came from and what it cannot know; a section cut by the budget is announced.
+
+**`impact --front`** plans a batch of parallel sessions before they are opened. Each
+`--front=<id>:<seed>,<seed>` (or `--fronts=<file.json|->` with `[{ "id", "desc", "seeds" }]`) is
+one front; a seed is a project file, a symbol (its definition files) or a word that names a context
+map (by `area:`, file name or title — the files it covers). The direct files also bring what git
+says changes together with them. The output is a markdown table front → file → why, then the files
+forecast in more than one front, firmest conflict first, and the seeds that matched nothing;
+`--json` gives the same for whoever records it. A word in `desc` only counts as a symbol when it
+looks like an identifier (`buildImpact`, `MAX_X`), so "order" in a sentence does not pull a class
+`Order`. It is a forecast by name and history — no network, no model, no guarantee.
+
+```
+ct impact --front=api:src/routes/order.ts,createOrder --front=ui:"order screen"
+```
 
 **`why`** is the only one that does not ask about the state of the code, but about the **decisions**
 that produced it — the question where reading more code does not help, because the answer is not

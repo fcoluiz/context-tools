@@ -26,6 +26,7 @@ de `.sql` não estão no índice.
 | quem usa X, e de qual função? | `ct.mjs refs <nome> [--all] [--strings]` |
 | onde na tela fica "texto" (Delphi)? | `ct.mjs ui <texto da tela> [--in=<form>]` |
 | o que está em jogo antes de mudar X? | `ct.mjs impact <símbolo-ou-arquivo>` |
+| lote paralelo, antes de abrir sessões: arquivo em duas frentes? | `ct.mjs impact --front=<id>:<sementes> …` |
 | como navego este arquivo grande? | `ct.mjs outline <arquivo> [filtro]` |
 | o que muda junto com este arquivo? | `ct.mjs coupling <arquivo>` (ou `--changed`) |
 | panorama do projeto | `ct.mjs overview` |
@@ -71,13 +72,13 @@ Confira as fontes citadas antes de registrar e nunca copie hashes à mão. O pas
 `ct.mjs check [arquivo.md] [--strict]` acha ponteiro de linha podre, símbolo/arquivo que não existe
 mais, hash de commit inválido e status sem data (`--strict` para pre-commit).
 
-🚫 **Nunca escreva `arquivo:linha` em documentação.** Numa auditoria, nenhuma de 13 estava certa (a
-pior errava 2.861 linhas). Cite o símbolo; a linha se resolve na hora com `find`/`outline`. Status ("não commitado") vira mentira em semanas: se registrar, deixe datado.
+🚫 **Nunca escreva `arquivo:linha` em documentação.** Numa auditoria, 0 de 13 estavam
+certas. Cite o símbolo; a linha se resolve na hora com `find`/`outline`. Status ("não commitado") envelhece: se registrar, date-o.
 
 ## Compactar sem perder o essencial
 
-Para seguir na mesma sessão: `ct.mjs handoff --compactar` e mostre ao usuário
-o que ele imprimir. Quem digita `/compact` é o usuário; no Codex, o texto vai na mensagem seguinte.
+Para seguir na mesma sessão: `ct.mjs handoff --compactar`, mostrando a saída
+ao usuário. Quem digita `/compact` é o usuário; no Codex, o texto vai na mensagem seguinte.
 
 ## Por área (leia só a do pedido)
 

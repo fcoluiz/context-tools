@@ -10,7 +10,7 @@ import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 import { localPath } from './paths.mjs';
 import { findReferences, formatReferences } from '../scripts/refs.mjs';
-import { buildImpact, formatImpact } from '../scripts/impact.mjs';
+import { buildImpact, formatImpact, buildFrontsForecast, formatFrontsForecast, frontOverlaps, parseFronts } from '../scripts/impact.mjs';
 import { makeT } from '../scripts/lib/i18n.mjs';
 
 const SCRIPTS = localPath('../scripts', import.meta.url);
@@ -112,6 +112,56 @@ test('impact: arquivo como alvo e nome inexistente', () => {
     const fora = spawnSync(process.execPath, [join(SCRIPTS, 'impact.mjs'), '../fora.js', `--root=${dir}`], { encoding: 'utf8', env: env(dir) }).stdout;
     assert.match(fora, /no definition and no project file/, 'caminho fora do projeto não é aceito como alvo');
   } finally { rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); }
+});
+
+test('fronts: sobreposição só entre frentes diferentes, o conflito mais firme primeiro', () => {
+  const f = (id, ...files) => ({ id, files: files.map(([file, strength]) => ({ file, why: [strength], strength })) });
+  const o = frontOverlaps([
+    f('a', ['x.js', 'map'], ['y.js', 'direct'], ['z.js', 'direct']),
+    f('b', ['x.js', 'coupled'], ['y.js', 'direct']),
+    f('c', ['z.js', 'direct'], ['z.js', 'map']),
+  ]);
+  // y: dois "direct"; z: o mais fraco é "map"; x: o mais fraco é "coupled".
+  assert.deepEqual(o.map((x) => x.file), ['y.js', 'z.js', 'x.js']);
+  assert.deepEqual(o.find((x) => x.file === 'x.js').fronts.map((q) => q.front), ['a', 'b']);
+  assert.deepEqual(frontOverlaps([f('a', ['x.js', 'direct']), f('a', ['x.js', 'map'])]), [], 'a mesma frente repetida não é sobreposição');
+});
+
+test('fronts: entrada por linha de comando e por JSON; formato errado é recusado', () => {
+  assert.deepEqual(parseFronts(['p1:src/a.js, Foo', 'solto']), [
+    { id: 'p1', desc: '', seeds: ['src/a.js', 'Foo'] },
+    { id: 'f2', desc: '', seeds: ['solto'] },
+  ]);
+  assert.deepEqual(parseFronts({ fronts: [{ id: 'x', desc: 'tela', seeds: ['a'] }] }), [{ id: 'x', desc: 'tela', seeds: ['a'] }]);
+  assert.throws(() => parseFronts({ id: 'x' }), /expected an array/);
+});
+
+test('fronts: símbolo, arquivo, mapa e co-mudança viram arquivos previstos; o arquivo em comum é avisado', () => {
+  const dir = projeto();
+  const antes = process.env.CONTEXT_TOOLS_STATE_DIR;
+  process.env.CONTEXT_TOOLS_STATE_DIR = join(dir, '.state');
+  try {
+    const r = buildFrontsForecast(dir, parseFronts([
+      { id: 'a', seeds: ['confirmar'] },
+      { id: 'b', desc: 'ajustar o fluxo de pedidos' },
+      { id: 'c', seeds: ['src/msg.js', 'inexistente'] },
+    ]));
+    const de = (id) => Object.fromEntries(r.fronts.find((f) => f.id === id).files.map((x) => [x.file, x.why.join(';')]));
+    assert.deepEqual(de('a'), { 'src/pedido.js': 'defines confirmar', 'src/tela.js': 'co-changes with src/pedido.js 100%' });
+    assert.deepEqual(de('b'), { 'src/pedido.js': 'map pedido' }, 'palavra da descrição acha o mapa pela área, plural incluído');
+    assert.deepEqual(de('c'), { 'src/msg.js': 'seed' });
+    assert.deepEqual(r.fronts.find((f) => f.id === 'c').unresolved, ['inexistente']);
+    assert.deepEqual(r.overlaps.map((o) => [o.file, o.fronts.map((q) => q.front)]), [['src/pedido.js', ['a', 'b']]]);
+    const texto = formatFrontsForecast(r, t).join('\n');
+    assert.match(texto, /\| a \| src\/pedido\.js \| defines confirmar \|/);
+    assert.match(texto, /c: not a file, symbol or map area: inexistente/);
+    assert.match(texto, /1 file\(s\) in more than one front/);
+    const cli = spawnSync(process.execPath, [join(SCRIPTS, 'impact.mjs'), '--front=x:src/msg.js', '--front=y:src/tela.js', `--root=${dir}`], { encoding: 'utf8', env: env(dir) }).stdout;
+    assert.match(cli, /no file forecast in two fronts/);
+  } finally {
+    if (antes === undefined) delete process.env.CONTEXT_TOOLS_STATE_DIR; else process.env.CONTEXT_TOOLS_STATE_DIR = antes;
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  }
 });
 
 test('coupling: o hook guarda a análise do git log por HEAD e refaz com commit novo', async () => {

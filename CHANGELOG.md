@@ -8,6 +8,25 @@ reconstructed from git history.
 
 ## [Unreleased]
 
+### Added
+- **The handoff lists the task list and the last git/gh commands.** From the transcript's main
+  thread: the last `TodoWrite` list, or the `TaskCreate`/`TaskUpdate` tasks (text and status, up to
+  30), and the last 20 `git`/`gh` commands, oldest first, one line each with the first 400
+  characters of the output (Claude Code `Bash`/`PowerShell` matched by `tool_use_id`; Codex
+  `CommandExecution` items). Each is its own section before the volatile block, so `--prompt` carries
+  them too, and `--compactar` keeps the open tasks and the last five commands. Subagent entries
+  (`isSidechain`) are skipped; recognizable secrets in commands, outputs and failure messages
+  become `***`; the sections are capped at 3,000 and 6,000 characters. Motivation, measured by Remote
+  Claude on its own handoffs (not re-measured here): git/gh commands plus touched files cover about
+  80% of the facts (SHA, PR, files) a model-written handoff carries, and they stop the next session
+  from repeating a push, merge or deploy.
+
+### Changed
+- **The handoff's transcript facts read only the last 4 MB.** `fatosDaSessao` no longer loads the
+  whole transcript (tens of MB in a long session); counts and lists then cover that tail, and the
+  handoff says so. Session metrics and the volatile-block age (`edicoesDepoisDe`) still read the
+  whole file, since their totals and anchor would be wrong with a cut.
+
 ## [2.23.0] — 2026-12-10
 
 ### Added

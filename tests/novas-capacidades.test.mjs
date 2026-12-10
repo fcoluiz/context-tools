@@ -11,7 +11,7 @@ import {
 import { evidenceEnvelope } from '../scripts/lib/evidence.mjs';
 import { providerForExtension, discoverProviders } from '../scripts/providers.mjs';
 import { buildContextPack } from '../scripts/context-pack.mjs';
-import { fatosDaSessao } from '../scripts/lib/sessao.mjs';
+import { fatosDaSessao, semSegredos } from '../scripts/lib/sessao.mjs';
 import { recordMetric, readMetrics, clearMetrics } from '../scripts/lib/telemetry.mjs';
 
 // SKILL.md e as referências que ele manda ler sob demanda: o que vale para a skill vale para todas.
@@ -106,6 +106,114 @@ test('fatos do transcript pegam o erro do Claude Code e do Codex sem perder o fi
     assert.ok(falhas[0].length <= 180);
     assert.equal(falhas[1], 'npm ERR! missing script: lint');
   } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+const doAssistente = (content, extra = {}) => JSON.stringify({ type: 'assistant', ...extra, message: { content } });
+const doUsuario = (content) => JSON.stringify({ type: 'user', message: { content } });
+
+test('fatos do transcript listam comandos git/gh com a saída, sem subagente e sem segredo', () => {
+  const root = projeto();
+  const transcript = join(root, 'session.jsonl');
+  try {
+    writeFileSync(transcript, [
+      doAssistente([{ type: 'tool_use', id: 'a', name: 'Bash', input: { command: 'npm test' } }]),
+      doAssistente([{ type: 'tool_use', id: 'b', name: 'Bash', input: { command: 'cd x && git commit -m "feat: y"' } }]),
+      doUsuario([{ type: 'tool_result', tool_use_id: 'b', content: '[feat/y 1a2b3c4] feat: y\n 2 files changed' }]),
+      // Subagente: não é estado da sessão.
+      doAssistente([{ type: 'tool_use', id: 's', name: 'Bash', input: { command: 'git reset --hard' } }], { isSidechain: true }),
+      doAssistente([{ type: 'tool_use', id: 'c', name: 'Bash', input: { command: 'gh auth status -t' } }]),
+      doUsuario([{ type: 'tool_result', tool_use_id: 'c', content: [{ type: 'text', text: `Token: ghp_${'x'.repeat(30)}` }] }]),
+      // "digit" e "github" não são o comando git.
+      doAssistente([{ type: 'tool_use', id: 'd', name: 'Bash', input: { command: 'ls github/digit' } }]),
+      JSON.stringify({ type: 'event_msg', payload: { type: 'item_completed', item: { type: 'CommandExecution', status: 'completed', exit_code: 0,
+        command: ['powershell.exe', '-Command', 'git push origin feat/y'], aggregated_output: 'To github.com:o/r.git\r\n * [new branch] feat/y -> feat/y' } } }),
+    ].join('\n'));
+    const { git, comandos } = fatosDaSessao(transcript);
+    assert.equal(comandos, 4);
+    assert.deepEqual(git.map((g) => g.comando), ['cd x && git commit -m "feat: y"', 'gh auth status -t', 'git push origin feat/y']);
+    assert.equal(git[0].saida, '[feat/y 1a2b3c4] feat: y 2 files changed', 'saída numa linha só');
+    assert.equal(git[1].saida, 'Token: ***', 'o token não vaza para o handoff');
+    assert.match(git[2].saida, /\[new branch\] feat\/y/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('fatos do transcript guardam só os últimos 20 comandos git, cortados', () => {
+  const root = projeto();
+  const transcript = join(root, 'session.jsonl');
+  try {
+    const linhas = [];
+    for (let i = 0; i < 25; i++) {
+      linhas.push(doAssistente([{ type: 'tool_use', id: `g${i}`, name: 'Bash', input: { command: `git log -${i} ${'a'.repeat(500)}` } }]));
+      linhas.push(doUsuario([{ type: 'tool_result', tool_use_id: `g${i}`, content: `saida ${i} ${'b'.repeat(1000)}` }]));
+    }
+    writeFileSync(transcript, linhas.join('\n'));
+    const { git } = fatosDaSessao(transcript);
+    assert.equal(git.length, 20);
+    assert.match(git[0].comando, /^git log -5 /, 'mais antigo primeiro, os 5 primeiros saíram');
+    assert.match(git[19].saida, /^saida 24 /, 'o resultado casa com o comando certo');
+    assert.ok(git.every((g) => g.comando.length <= 243 && g.saida.length <= 403));
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('fatos do transcript pegam a última lista do TodoWrite, ou as tarefas do TaskCreate/TaskUpdate', () => {
+  const root = projeto();
+  const transcript = join(root, 'session.jsonl');
+  try {
+    const todo = (itens) => doAssistente([{ type: 'tool_use', id: 'w', name: 'TodoWrite', input: { todos: itens } }]);
+    writeFileSync(transcript, [
+      todo([{ content: 'velha', status: 'pending' }]),
+      todo([{ content: 'Escrever testes', status: 'completed' }, { content: 'Abrir PR', status: 'in_progress' }]),
+    ].join('\n'));
+    assert.deepEqual(fatosDaSessao(transcript).tarefas, [
+      { texto: 'Escrever testes', status: 'completed' }, { texto: 'Abrir PR', status: 'in_progress' },
+    ]);
+
+    writeFileSync(transcript, [
+      doAssistente([{ type: 'tool_use', id: 'c1', name: 'TaskCreate', input: { subject: 'Ler o código', description: 'x' } }]),
+      doUsuario([{ type: 'tool_result', tool_use_id: 'c1', content: 'Task #1 created successfully: Ler o código' }]),
+      doAssistente([{ type: 'tool_use', id: 'c2', name: 'TaskCreate', input: { subject: 'Mudar' } }]),
+      doUsuario([{ type: 'tool_result', tool_use_id: 'c2', content: 'Task #2 created successfully: Mudar' }]),
+      doAssistente([{ type: 'tool_use', id: 'c3', name: 'TaskCreate', input: { subject: 'Descartada' } }]),
+      doUsuario([{ type: 'tool_result', tool_use_id: 'c3', content: 'Task #3 created successfully: Descartada' }]),
+      doAssistente([{ type: 'tool_use', id: 'u1', name: 'TaskUpdate', input: { taskId: '1', status: 'completed' } }]),
+      doAssistente([{ type: 'tool_use', id: 'u2', name: 'TaskUpdate', input: { taskId: '2', status: 'in_progress', subject: 'Mudar o parser' } }]),
+      doAssistente([{ type: 'tool_use', id: 'u3', name: 'TaskUpdate', input: { taskId: '3', status: 'deleted' } }]),
+    ].join('\n'));
+    assert.deepEqual(fatosDaSessao(transcript).tarefas, [
+      { texto: 'Ler o código', status: 'completed' }, { texto: 'Mudar o parser', status: 'in_progress' },
+    ]);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('fatos do transcript leem só a cauda e descartam a linha cortada no meio', () => {
+  const root = projeto();
+  const transcript = join(root, 'session.jsonl');
+  try {
+    const comando = (id) => doAssistente([{ type: 'tool_use', id, name: 'Bash', input: { command: `git status # ${id}` } }]);
+    writeFileSync(transcript, [comando('inicio'), 'x'.repeat(5000), comando('fim')].join('\n') + '\n');
+    const inteiro = fatosDaSessao(transcript);
+    assert.equal(inteiro.parcial, false);
+    assert.equal(inteiro.git.length, 2);
+    // A cauda começa no meio da linha de "x": ela é descartada, e o comando do início fica de fora.
+    const cauda = fatosDaSessao(transcript, { caudaBytes: 1000 });
+    assert.equal(cauda.parcial, true);
+    assert.deepEqual(cauda.git.map((g) => g.comando), ['git status # fim']);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('semSegredos troca tokens, senhas e credenciais de URL por ***', () => {
+  const casos = [
+    [`gh auth login --with-token ghp_${'a'.repeat(36)}`, /--with-token \*\*\*$/],
+    ['curl -H "Authorization: Bearer abcdef1234567890xyz" https://u:p4ss@host/x', /Bearer \*\*\*" https:\/\/\*\*\*@host\/x$/],
+    ['export GITHUB_TOKEN=abc123def', /^export GITHUB_TOKEN=\*\*\*$/],
+    [`{"api_key": "sk-ant-${'z'.repeat(30)}"}`, /^\{"api_key": "\*\*\*"\}$/],
+    ['mysql --password=hunter2 -u root', /^mysql --password=\*\*\* -u root$/],
+    ['-----BEGIN OPENSSH PRIVATE KEY-----\nabc\n-----END OPENSSH PRIVATE KEY-----', /^\*\*\*$/],
+  ];
+  for (const [entrada, esperado] of casos) assert.match(semSegredos(entrada), esperado, entrada);
+  for (const comum of ['git push origin main', 'gh pr create --title "x"', 'git log --format=%H -5']) {
+    assert.equal(semSegredos(comum), comum, 'comando sem segredo passa intacto');
+  }
 });
 
 test('métricas locais são limitadas ao estado do projeto', () => {

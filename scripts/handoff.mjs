@@ -811,6 +811,35 @@ function metaDoHandoff(doc) {
 /** Quantos arquivos por repo o handoff lista; os símbolos só são buscados para esses. */
 const MAX_ARQUIVOS_LISTADOS = 40;
 
+/** Teto em caracteres das seções de comandos git/gh e de tarefas, para o handoff não inchar. */
+const MAX_CHARS_GIT = 6000;
+const MAX_CHARS_TAREFAS = 3000;
+
+/**
+ * Linhas que cabem em `max` caracteres. `doFim`: guarda as últimas (comandos: o mais recente é o
+ * que mais importa); senão as primeiras (tarefas, na ordem em que foram criadas).
+ */
+function caber(linhas, max, doFim = false) {
+  const lista = doFim ? [...linhas].reverse() : linhas;
+  const out = [];
+  let total = 0;
+  for (const l of lista) {
+    if (total + l.length + 1 > max) break;
+    out.push(l);
+    total += l.length + 1;
+  }
+  return doFim ? out.reverse() : out;
+}
+
+/** Os comandos git/gh do transcript em Markdown: `- $ comando` e, embaixo, o começo da saída. */
+function linhasDeGit(git) {
+  return caber(git.map((g) => `- \`$ ${g.comando.replace(/`/g, "'")}\`${g.saida ? `\n  → ${g.saida}` : ''}`), MAX_CHARS_GIT, true);
+}
+
+function linhasDeTarefas(tarefas) {
+  return caber(tarefas.map((x) => `- [${x.status || '?'}] ${x.texto}`), MAX_CHARS_TAREFAS);
+}
+
 /** Por repositório, os arquivos que esta sessão tocou e, em cada um, os símbolos. */
 function arquivosDaSessao(root, sid) {
   const out = [];
@@ -874,11 +903,17 @@ function montarCompactacao(root, sid, t) {
     }
   }
   const erros = fatos ? fatos.falhas.slice(-4) : [];
+  // Os últimos comandos git/gh (sem a saída) dizem o que já foi commitado, enviado ou mesclado: é o
+  // que evita repetir um push ou um merge depois do resumo. Tarefas: só as que não terminaram.
+  const gitRecente = fatos ? fatos.git.slice(-5).map((g) => g.comando.slice(0, 120)) : [];
+  const abertas = fatos ? fatos.tarefas.filter((x) => !/^(completed|done)$/i.test(x.status)).slice(0, 8).map((x) => x.texto.slice(0, 120)) : [];
   const partes = [
     [t('ho.cpRestricoes'), restricoes],
     [t('ho.cpProximo'), proximo],
     [t('ho.cpErros'), erros.length ? erros.map((e) => `"${e}"`).join('; ') : ''],
     [t('ho.cpArquivos'), arquivos.length ? arquivos.slice(0, 15).join(', ') + (arquivos.length > 15 ? ` +${arquivos.length - 15}` : '') : ''],
+    [t('ho.cpTarefas'), abertas.join('; ')],
+    [t('ho.cpGit'), gitRecente.map((c) => `"${c}"`).join('; ')],
     [t('ho.cpFalhou'), falhou],
     [t('ho.cpFeito'), feito],
   ].filter(([, v]) => v);
@@ -928,6 +963,19 @@ function montar(root, sid, t) {
     if (fatos.edicoes.length) linhas.push(t('ho.edicoes', { lista: fatos.edicoes.join(', ') }));
     if (fatos.comandos) linhas.push(t('ho.comandos', { n: fatos.comandos }));
     if (fatos.falhas.length) linhas.push(t('ho.falhas', { lista: fatos.falhas.join(' | ') }));
+    if (fatos.parcial) linhas.push(t('ho.fatosParcial'));
+  }
+  // Seções próprias (`##`), antes do bloco volátil, que precisa seguir o último `##`.
+  if (fatos && fatos.tarefas.length) {
+    linhas.push('');
+    linhas.push(`## ${t('ho.tarefas')}`);
+    linhas.push(...linhasDeTarefas(fatos.tarefas));
+  }
+  if (fatos && fatos.git.length) {
+    linhas.push('');
+    linhas.push(`## ${t('ho.git')}`);
+    linhas.push(t('ho.gitAviso'));
+    linhas.push(...linhasDeGit(fatos.git));
   }
 
   let algumArquivo = false;

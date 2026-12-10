@@ -222,6 +222,17 @@ and not knowing where to resume. It costs ~130 ms because the index is already c
 cache it would not be worth running in a hook. It also flags a **stale map**: the covered file
 changed after `verified_at`, so reading it without checking means trusting old documentation.
 
+From the session transcript it also lists the **task list** (the last `TodoWrite`, or the
+`TaskCreate`/`TaskUpdate` tasks, up to 30) and the **last 20 `git`/`gh` commands**, oldest first,
+each on one line with the start of its output — so the next session sees what was already
+committed, pushed or merged instead of doing it again. Commands come from Claude Code (`Bash` and
+`PowerShell`) and from Codex (`CommandExecution` items); the task list is Claude Code only.
+Subagent entries are skipped, recognizable secrets (tokens, `Bearer`, `--password`, URL
+credentials, private keys) become `***`, and both sections have a size cap. These facts come from
+the **last 4 MB** of the transcript only, so a long session does not read tens of MB; the handoff
+says when the transcript was longer. Session metrics still read the whole file. `--compactar` keeps
+the open tasks and the last five git/gh commands.
+
 A `Stop` hook warns when the session passes 200k of context — the point where cost per message has
 already doubled on the measured curve — and **writes the handoff right then**, so it is ready when
 you close. It warns **once per session**: whoever decided to keep going already decided, and

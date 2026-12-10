@@ -217,6 +217,17 @@ saber e não saber onde retomar. Custa ~130 ms porque o índice já está em cac
 valeria a pena rodar isso num hook. Também marca **mapa defasado**: o arquivo coberto mudou depois
 do `verified_at`, então ler sem conferir é confiar em doc velha.
 
+Do transcript da sessão ele também tira a **lista de tarefas** (o último `TodoWrite`, ou as tarefas
+de `TaskCreate`/`TaskUpdate`, até 30) e os **últimos 20 comandos `git`/`gh`**, do mais antigo para o
+mais recente, cada um numa linha com o começo da saída — para a próxima sessão ver o que já foi
+commitado, enviado ou mesclado em vez de fazer de novo. Os comandos vêm do Claude Code (`Bash` e
+`PowerShell`) e do Codex (itens `CommandExecution`); a lista de tarefas é só do Claude Code.
+Entradas de subagente ficam de fora, segredos reconhecíveis (tokens, `Bearer`, `--password`,
+credencial em URL, chave privada) viram `***`, e as duas seções têm teto de tamanho. Esses fatos
+vêm só dos **últimos 4 MB** do transcript, para uma sessão longa não ler dezenas de MB; o handoff
+avisa quando o transcript era maior. As métricas da sessão seguem lendo o arquivo inteiro. O
+`--compactar` mantém as tarefas em aberto e os cinco últimos comandos git/gh.
+
 No Claude, um hook de `Stop` avisa quando a sessão passa de 200k de contexto — o ponto onde o custo
 por mensagem já dobrou na curva medida — e **já grava o handoff junto**, para que ele esteja pronto
 na hora de fechar. Avisa **uma vez só por sessão**. No Codex, o `Stop` permanece silencioso quanto a

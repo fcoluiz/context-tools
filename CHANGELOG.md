@@ -8,6 +8,8 @@ reconstructed from git history.
 
 ## [Unreleased]
 
+## [2.24.0] — 2026-12-10
+
 ### Added
 - **The handoff lists the task list and the last git/gh commands.** From the transcript's main
   thread: the last `TodoWrite` list, or the `TaskCreate`/`TaskUpdate` tasks (text and status, up to

@@ -228,6 +228,15 @@ vêm só dos **últimos 4 MB** do transcript, para uma sessão longa não ler de
 avisa quando o transcript era maior. As métricas da sessão seguem lendo o arquivo inteiro. O
 `--compactar` mantém as tarefas em aberto e os cinco últimos comandos git/gh.
 
+Ele também lista os **arquivos já lidos ou editados** (`Read`, `Edit`, `Write`, `MultiEdit`,
+`NotebookEdit` do Claude Code), o mais recente primeiro, relativos à raiz do projeto, cada um com uma
+nota — `editado`, `lido`, ou os trechos que um `Read` parcial cobriu (`lido L10-89`) — e diz à
+próxima sessão para não relê-los para se situar, só quando precisar do conteúdo exato e atual de um
+arquivo para editar, preferindo o mapa de contexto ou um grep pelo símbolo específico. Arquivos fora
+da raiz, que não existem mais e estado do plugin ficam de fora; conteúdo nunca entra. Teto de 15
+arquivos e ~2.400 caracteres (~600 tokens). Motivo, medido pelo Remote Claude em 136 cortes reais
+(não remedido aqui): a sessão sucessora relia arquivos já lidos pela anterior em 49% dos pares.
+
 No Claude, um hook de `Stop` avisa quando a sessão passa de 200k de contexto — o ponto onde o custo
 por mensagem já dobrou na curva medida — e **já grava o handoff junto**, para que ele esteja pronto
 na hora de fechar. Avisa **uma vez só por sessão**. No Codex, o `Stop` permanece silencioso quanto a

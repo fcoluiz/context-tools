@@ -8,6 +8,8 @@ reconstructed from git history.
 
 ## [Unreleased]
 
+## [2.25.0] — 2026-12-12
+
 ### Added
 - **`CONTEXT_TOOLS_HOST_MODE=remote-claude`: hooks the host makes redundant exit without work.**
   `pair.mjs --hook=*` and `work.mjs --session-start`/`--stop-report` always; `handoff-meio-turno.mjs`,

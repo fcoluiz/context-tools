@@ -8,6 +8,8 @@ reconstructed from git history.
 
 ## [Unreleased]
 
+## [2.25.0] — 2026-12-12
+
 ### Added
 - **The handoff lists the files already read or edited.** From the transcript's main thread
   (Claude Code `Read`/`Edit`/`Write`/`MultiEdit`/`NotebookEdit`), most recent first, relative to the

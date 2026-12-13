@@ -8,7 +8,7 @@ reconstructed from git history.
 
 ## [Unreleased]
 
-## [2.25.0] — 2026-12-12
+## [2.26.0] — 2026-12-13
 
 ### Added
 - **`CONTEXT_TOOLS_HOST_MODE=remote-claude`: hooks the host makes redundant exit without work.**

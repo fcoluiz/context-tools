@@ -125,6 +125,18 @@ test('grep-context: corte nunca é silencioso, e teste fica para o fim', () => {
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('grep-context: busca espalhada por mais de 30 arquivos (palavra comum) não ganha anotação', () => {
+  const arquivos = {};
+  for (let i = 1; i <= 31; i++) arquivos[`src/M${i}.cs`] = `public class M${i}\n{\n    public void Chama()\n    {\n        Alvo();\n    }\n}\n`;
+  const dir = projeto(arquivos);
+  try {
+    const linhas = Object.keys(arquivos).map((f) => `${f}:5:        Alvo();`);
+    const evento = (content) => ({ tool_name: 'Grep', cwd: dir, tool_input: { pattern: 'Alvo' }, tool_response: { mode: 'content', content } });
+    assert.equal(hook('grep-context.mjs', dir, evento(linhas.join('\n'))), '', 'o Grep já está completo; o agente vai refinar');
+    assert.match(hook('grep-context.mjs', dir, evento(linhas.slice(0, 30).join('\n'))), /src\/M1\.cs: 5 M1\.Chama\(\)/, 'até 30 arquivos segue anotando');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('grep-context: cala sem número de linha, fora do projeto, em outro comando e com entrada lixo', () => {
   const dir = projeto({ 'src/Leitor.cs': LEITOR });
   const fora = projeto({ 'Outro.cs': LEITOR });

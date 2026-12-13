@@ -329,6 +329,20 @@ a sessão principal ativa de orquestrador mantém a regra dela, que tem precedê
 usuário (`CONTEXT_TOOLS_HANDOFF_AUTO=1`) mantém o fluxo dela. Não confundir com `CONTEXT_TOOLS_HOST`
 (`claude`/`codex`).
 
+**Modo host: hooks que o host torna redundantes saem sem trabalho.** Um host que embute o plugin em
+toda sessão e já faz parte do trabalho dele passa `CONTEXT_TOOLS_HOST_MODE=remote-claude`. Aí
+`pair.mjs --hook=*` e `work.mjs --session-start`/`--stop-report` saem na hora; quando o host também
+faz o corte (`CONTEXT_TOOLS_HOST_CONTINUATION=1`), saem também `handoff-meio-turno.mjs`,
+`handoff-lembrete.mjs` e `handoff.mjs --stop-report`/`--session-start` (sem o corte, eles continuam
+sendo o único handoff da sessão). A checagem é o primeiro import desses scripts e não importa nada,
+então o processo sai antes de carregar índice, i18n ou git: medido numa máquina Windows, o trabalho
+dentro do `handoff.mjs --stop-report` caiu de ~330–690 ms para ~130 ms e o do
+`handoff-meio-turno.mjs` para ~65 ms — o custo de abrir o próprio Node fica, porque o manifesto de
+hooks é o mesmo. No Codex o adaptador pula as etapas da dupla e dos worktrees. O resto segue rodando:
+`handoff.mjs --prompt` (o host lê o sinal), o diário de escrita (atribui as edições à sessão certa
+num worktree compartilhado), mapas, `pre-tool`, `grep-context`, `ct`, o servidor MCP e os agentes
+`ct-*`. Ausente ou com outro valor, nada muda.
+
 **Compactar em vez de dividir.** `handoff.mjs --compactar` (e a resposta `compactar`) imprime um
 `/compact <o que manter>` pronto, para quem prefere seguir na mesma sessão. **Não** é mais barato
 que dividir: o `/compact` paga uma chamada a mais que lê o contexto inteiro, justo quando ele está

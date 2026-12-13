@@ -11,6 +11,26 @@ reconstructed from git history.
 ## [2.25.0] — 2026-12-12
 
 ### Added
+- **`CONTEXT_TOOLS_HOST_MODE=remote-claude`: hooks the host makes redundant exit without work.**
+  `pair.mjs --hook=*` and `work.mjs --session-start`/`--stop-report` always; `handoff-meio-turno.mjs`,
+  `handoff-lembrete.mjs` and `handoff.mjs --stop-report`/`--session-start` only when the host also
+  does the cut (`CONTEXT_TOOLS_HOST_CONTINUATION=1`). The check is the first import of those scripts
+  (`scripts/lib/host-gate.mjs`, no imports of its own), so Node exits before loading the rest:
+  measured on one Windows machine, in-process time of `handoff.mjs --stop-report` from ~330–690 ms
+  to ~130 ms, `handoff-meio-turno.mjs` ~65 ms. Node still starts (same hook manifest). The Codex
+  adapter skips the pair and worktree steps. `handoff.mjs --prompt`, the write journal, maps,
+  `pre-tool`, `grep-context`, `ct`, the MCP server and the `ct-*` agents are unchanged. Unset, nothing
+  changes.
+
+### Changed
+- **Minimum relevance before injecting search context.** `pre-tool.mjs` stays silent for a plain
+  lowercase word (`token`, `cache`) that has no definition with that exact name, instead of listing
+  partial matches (`maxTokens`, `tokenize`). `grep-context.mjs` stays silent when the search spans
+  more than 30 files: a common word the agent will refine, and the Grep output is already complete.
+
+## [2.25.0] — 2026-12-12
+
+### Added
 - **The handoff lists the files already read or edited.** From the transcript's main thread
   (Claude Code `Read`/`Edit`/`Write`/`MultiEdit`/`NotebookEdit`), most recent first, relative to the
   project root, each with a note (`edited`, `read`, or the line ranges of a partial `Read`), plus an

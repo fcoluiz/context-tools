@@ -15,6 +15,8 @@
 //             "remote": "origin", "branchPrefix": "feat/", "checklist": ["Migration: …"] } ] }
 // Sem config, vale o repo da pasta atual com produção = origin/HEAD.
 
+// Primeiro import: no modo host (lib/host-gate.mjs) o hook redundante sai antes de carregar o resto.
+import './lib/host-gate.mjs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isMain, loadConfig, resolveRoot, runtimeHost } from './lib/roots.mjs';

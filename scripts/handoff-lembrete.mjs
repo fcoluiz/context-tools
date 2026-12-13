@@ -23,6 +23,8 @@
 // O Codex fica de fora: ele não emite o aviso de fase 1 (ver `stopReport`), então não há pedido a
 // lembrar.
 
+// Primeiro import: no modo host (lib/host-gate.mjs) o hook redundante sai antes de carregar o resto.
+import './lib/host-gate.mjs';
 import { readFileSync } from 'node:fs';
 import { resolveRoot, safe, isMain, relPath, runtimeHost, loadConfig } from './lib/roots.mjs';
 import { sessionId, caminhoDoHandoff, estadoDoAviso, blocoVolatilPreenchido, comandoDoHandoff, modoSemUsuario, hostContinua } from './lib/handoff-estado.mjs';

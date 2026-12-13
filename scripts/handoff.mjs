@@ -33,7 +33,7 @@
 
 import { writeFileSync, mkdirSync, existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { join, relative } from 'node:path';
+import { join, relative, resolve, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { resolveRoot, findRepos, safe, loadConfig, isMain, relPath, stateDir, statePath, stateRelPrefix, runtimeHost, sanitizeModelText } from './lib/roots.mjs';
 import { writeHookOutput } from './lib/hook-output.mjs';
@@ -840,6 +840,37 @@ function linhasDeTarefas(tarefas) {
   return caber(tarefas.map((x) => `- [${x.status || '?'}] ${x.texto}`), MAX_CHARS_TAREFAS);
 }
 
+/**
+ * Teto do conjunto de trabalho: 15 arquivos em ~2.400 caracteres (~600 tokens). Medido pelo Remote
+ * Claude em 136 cortes reais (não remedido aqui): a sucessora relia arquivos já lidos pela
+ * antecessora em 49% dos pares, quase sempre os fontes em edição.
+ */
+const MAX_CONJUNTO_LISTADO = 15;
+const MAX_CHARS_CONJUNTO = 2400;
+
+/**
+ * Os arquivos que a sessão leu ou editou, o mais recente primeiro, relativos à raiz e com uma nota
+ * (editado, lido, trechos). Só arquivos que existem DENTRO da raiz e não são estado do plugin;
+ * nunca o conteúdo. Vazio quando nada sobra.
+ */
+function linhasDoConjunto(root, conjunto, t) {
+  const raiz = resolve(root);
+  const itens = [];
+  for (const a of conjunto || []) {
+    const abs = isAbsolute(a.caminho) ? resolve(a.caminho) : resolve(raiz, a.caminho);
+    // Fora da raiz (`..`, outro drive no Windows) fica de fora: a sessão nova não trabalha lá.
+    const rel = relative(raiz, abs).replace(/\\/g, '/');
+    if (!rel || rel.startsWith('..') || isAbsolute(rel)) continue;
+    if (isPluginState(root, rel) || !safe(() => statSync(abs).isFile(), false)) continue;
+    const nota = a.editado ? t('ho.conjEditado')
+      : a.inteiro || !a.trechos.length ? t('ho.conjLido') : `${t('ho.conjLido')} ${a.trechos.join(', ')}`;
+    itens.push(`- \`${sanitizeModelText(rel, 200).replace(/`/g, "'")}\` (${nota})`);
+  }
+  const listadas = caber(itens.slice(0, MAX_CONJUNTO_LISTADO), MAX_CHARS_CONJUNTO);
+  if (itens.length > listadas.length) listadas.push(`- … +${itens.length - listadas.length}`);
+  return listadas;
+}
+
 /** Por repositório, os arquivos que esta sessão tocou e, em cada um, os símbolos. */
 function arquivosDaSessao(root, sid) {
   const out = [];
@@ -976,6 +1007,14 @@ function montar(root, sid, t) {
     linhas.push(`## ${t('ho.git')}`);
     linhas.push(t('ho.gitAviso'));
     linhas.push(...linhasDeGit(fatos.git));
+  }
+  // O que a sessão já leu: sem isto, a sessão nova relê os mesmos fontes para "se situar".
+  const conjunto = fatos ? linhasDoConjunto(root, fatos.conjunto, t) : [];
+  if (conjunto.length) {
+    linhas.push('');
+    linhas.push(`## ${t('ho.conjunto')}`);
+    linhas.push(t('ho.conjuntoAviso'));
+    linhas.push(...conjunto);
   }
 
   let algumArquivo = false;

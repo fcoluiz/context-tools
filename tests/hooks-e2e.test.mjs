@@ -1892,6 +1892,44 @@ test('E2E: o handoff traz a lista de tarefas e os últimos comandos git/gh, ante
   } finally { s.limpar(); }
 });
 
+test('E2E: o handoff lista os arquivos já lidos/editados, o mais recente primeiro, só dentro da raiz', () => {
+  // Medido pelo Remote Claude em 136 cortes: a sucessora relia o que a antecessora já tinha lido
+  // em 49% dos pares. A lista com a instrução de não reler é o que corta isso.
+  const s = sessaoComOferta('sessao-conjunto');
+  const fora = mkdtempSync(join(tmpdir(), 'ctx-fora-'));
+  try {
+    for (const f of ['lido.js', 'trecho.js', 'editado.js']) writeFileSync(join(s.raiz, 'src', f), '// x\n');
+    writeFileSync(join(fora, 'segredo.js'), '// fora\n');
+    const muitos = Array.from({ length: 20 }, (_, i) => join(s.raiz, 'src', `extra${i}.js`));
+    for (const f of muitos) writeFileSync(f, '// y\n');
+    const usar = (name, input) => JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id: `u${name}${JSON.stringify(input).length}`, name, input }] } });
+    appendFileSync(join(s.env.CONTEXT_TOOLS_TRANSCRIPTS, 'sessao-conjunto.jsonl'), [
+      ...muitos.map((f) => usar('Read', { file_path: f })),
+      usar('Read', { file_path: join(fora, 'segredo.js') }),
+      usar('Read', { file_path: join(s.raiz, 'sumiu.js') }),
+      usar('Read', { file_path: join(s.raiz, 'src', 'editado.js') }),
+      usar('Read', { file_path: join(s.raiz, 'src', 'lido.js') }),
+      usar('Read', { file_path: join(s.raiz, 'src', 'trecho.js'), offset: 10, limit: 80 }),
+      usar('Edit', { file_path: join(s.raiz, 'src', 'editado.js'), old_string: 'a', new_string: 'b' }),
+    ].join('\n') + '\n');
+
+    const r = s.handoff(['--sessao=sessao-conjunto']);
+    assert.equal(r.status, 0, r.stderr);
+    const i = r.stdout.indexOf('## Files already read or edited');
+    assert.ok(i > 0 && i < r.stdout.lastIndexOf('\n## '), `seção ausente ou depois do bloco volátil: ${r.stdout}`);
+    const secao = r.stdout.slice(i, r.stdout.indexOf('\n## ', i + 1));
+    assert.match(secao, /Do not re-read them/);
+    assert.match(secao, /- `src\/editado\.js` \(edited\)\n- `src\/trecho\.js` \(read L10-89\)\n- `src\/lido\.js` \(read\)\n/);
+    assert.doesNotMatch(secao, /segredo|sumiu|\/\/ x/, 'fora da raiz, inexistente e conteúdo ficam de fora');
+    assert.equal((secao.match(/^- `/gm) || []).length, 15, 'teto de 15 arquivos');
+    assert.match(secao, /^- … \+8$/m);
+    assert.ok(secao.length < 3200, `seção grande demais: ${secao.length}`);
+
+    const prompt = s.handoff(['--sessao=sessao-conjunto', '--prompt']);
+    assert.match(prompt.stdout, /- `src\/editado\.js` \(edited\)/, 'o prompt da sessão nova leva a lista');
+  } finally { s.limpar(); rmSync(fora, { recursive: true, force: true }); }
+});
+
 test('E2E: bloco volátil velho sai do --compactar (fica a restrição) e é avisado no --prompt', async () => {
   // Preenchido cedo numa sessão longa, o "próximo passo" já foi feito há muitos turnos. A régua é
   // o mtime do handoff contra o timestamp das edições do transcript.

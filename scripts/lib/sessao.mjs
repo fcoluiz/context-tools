@@ -292,6 +292,9 @@ const MAX_TAREFAS = 30;
 const COMANDO_CHARS = 240;
 const SAIDA_CHARS = 400;
 const TAREFA_CHARS = 200;
+/** Arquivos do conjunto de trabalho guardados (o handoff corta mais); trechos lidos por arquivo. */
+const MAX_CONJUNTO = 60;
+const MAX_TRECHOS = 3;
 /** `git` ou `gh` como comando: no começo, ou depois de espaço, `;`, `&`, `|` ou `(`. */
 const COMANDO_GIT = /(?:^|[\s;&|(])(?:git|gh)(?:\.exe)?\s/;
 const FERRAMENTAS_DE_SHELL = new Set(['Bash', 'bash', 'PowerShell', 'shell_command']);
@@ -358,6 +361,14 @@ function comandoCodex(cmd) {
   return i >= 0 && i < partes.length - 1 ? partes.slice(i + 1).join(' ') : partes.join(' ');
 }
 
+/** `L10-89` para um `Read` com `offset`/`limit`; `null` quando leu o arquivo do começo, sem corte. */
+function trechoLido(offset, limit) {
+  const de = Number.isInteger(offset) && offset > 0 ? offset : null;
+  const n = Number.isInteger(limit) && limit > 0 ? limit : null;
+  if (!de && !n) return null;
+  return n ? `L${de || 1}-${(de || 1) + n - 1}` : `L${de}+`;
+}
+
 /**
  * Fatos mecânicos do transcript; não interpreta intenção nem tenta preencher hipóteses.
  *
@@ -372,6 +383,9 @@ function comandoCodex(cmd) {
  * casa `tool_use.id` com `tool_result.tool_use_id`; no Codex, usa o `CommandExecution` concluído,
  * que traz comando e saída juntos. `tarefas`: a última lista do `TodoWrite`, ou as tarefas de
  * `TaskCreate`/`TaskUpdate` (vale a fonte usada por último); só Claude Code.
+ * `conjunto`: os arquivos que o `Read` leu ou que `Edit`/`Write`/`MultiEdit`/`NotebookEdit`
+ * mudaram, o tocado por último primeiro, com o caminho como veio (absoluto, em geral) e os trechos
+ * lidos; só Claude Code. Nunca o conteúdo: quem filtra pela raiz e encurta é o handoff.
  */
 export function fatosDaSessao(caminho, { caudaBytes = FATOS_CAUDA_BYTES } = {}) {
   if (!caminho) return null;
@@ -388,6 +402,20 @@ export function fatosDaSessao(caminho, { caudaBytes = FATOS_CAUDA_BYTES } = {}) 
   let fonteTarefas = null;
   let comandos = 0;
   let mensagens = 0;
+  // Conjunto de trabalho: caminho → { editado, inteiro, trechos, ordem }. `ordem` cresce a cada
+  // toque, para o mais recente vir primeiro.
+  const conjunto = new Map();
+  let toque = 0;
+  const tocar = (caminho, editado, trecho) => {
+    if (typeof caminho !== 'string' || !caminho.trim()) return;
+    const k = caminho.trim();
+    const a = conjunto.get(k) || { caminho: k, editado: false, inteiro: false, trechos: [] };
+    a.ordem = ++toque;
+    if (editado) a.editado = true;
+    else if (!trecho) a.inteiro = true;
+    else if (!a.trechos.includes(trecho)) a.trechos = [...a.trechos, trecho].slice(-MAX_TRECHOS);
+    conjunto.set(k, a);
+  };
   const registrarGit = (id, comando, saida) => {
     const g = { comando: umaLinha(comando, COMANDO_CHARS), saida: saida ? umaLinha(saida, SAIDA_CHARS) : '' };
     git.push(g);
@@ -412,6 +440,8 @@ export function fatosDaSessao(caminho, { caudaBytes = FATOS_CAUDA_BYTES } = {}) 
       }
       const arq = entrada.file_path || entrada.path || entrada.file;
       if (arq && /edit|write|notebook|multi/i.test(String(nome || ''))) edicoes.add(sanitizeModelText(arq, 180));
+      if (FERRAMENTAS_DE_EDICAO.has(nome)) tocar(entrada.file_path || entrada.notebook_path, true);
+      else if (nome === 'Read') tocar(entrada.file_path, false, trechoLido(entrada.offset, entrada.limit));
       if (nome === 'TodoWrite' && Array.isArray(entrada.todos)) {
         todos = entrada.todos.filter((x) => x && typeof x.content === 'string')
           .map((x) => ({ texto: umaLinha(x.content, TAREFA_CHARS), status: sanitizeModelText(x.status || '', 20) }));
@@ -476,6 +506,8 @@ export function fatosDaSessao(caminho, { caudaBytes = FATOS_CAUDA_BYTES } = {}) 
     falhas: [...new Set(falhas)].slice(-12),
     git: git.map((g) => ({ ...g })),
     tarefas: listaTarefas.slice(0, MAX_TAREFAS),
+    conjunto: [...conjunto.values()].sort((a, b) => b.ordem - a.ordem).slice(0, MAX_CONJUNTO)
+      .map(({ ordem, ...a }) => a),
     parcial: lido.parcial,
   };
 }

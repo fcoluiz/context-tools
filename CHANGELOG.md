@@ -8,6 +8,17 @@ reconstructed from git history.
 
 ## [Unreleased]
 
+### Added
+- **The handoff lists the files already read or edited.** From the transcript's main thread
+  (Claude Code `Read`/`Edit`/`Write`/`MultiEdit`/`NotebookEdit`), most recent first, relative to the
+  project root, each with a note (`edited`, `read`, or the line ranges of a partial `Read`), plus an
+  instruction not to re-read them to get oriented — only for the exact current content an edit
+  needs, preferring the context map or a grep for the symbol. Its own section before the volatile
+  block, so `--prompt` carries it. Files outside the root, missing files and plugin state are
+  skipped; no contents. Capped at 15 files and 2,400 characters. Motivation, measured by Remote
+  Claude on 136 real cuts (not re-measured here): the successor re-read files the predecessor had
+  already read in 49% of pairs (39% of its first reads), mostly the source files being edited.
+
 ## [2.24.0] — 2026-12-10
 
 ### Added

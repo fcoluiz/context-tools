@@ -233,6 +233,15 @@ the **last 4 MB** of the transcript only, so a long session does not read tens o
 says when the transcript was longer. Session metrics still read the whole file. `--compactar` keeps
 the open tasks and the last five git/gh commands.
 
+It also lists the **files already read or edited** (Claude Code `Read`, `Edit`, `Write`,
+`MultiEdit`, `NotebookEdit`), most recent first, relative to the project root, each with a note —
+`edited`, `read`, or the line ranges a partial `Read` covered (`read L10-89`) — and tells the next
+session not to re-read them to get oriented, only when it needs a file's exact current content for
+an edit, preferring the context map or a grep for a specific symbol. Files outside the root, files
+that no longer exist and plugin state are skipped; contents never enter. Capped at 15 files and
+~2,400 characters (~600 tokens). Motivation, measured by Remote Claude on 136 real cuts (not
+re-measured here): the successor re-read files the predecessor had already read in 49% of pairs.
+
 A `Stop` hook warns when the session passes 200k of context — the point where cost per message has
 already doubled on the measured curve — and **writes the handoff right then**, so it is ready when
 you close. It warns **once per session**: whoever decided to keep going already decided, and

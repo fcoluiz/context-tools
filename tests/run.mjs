@@ -47,6 +47,9 @@ const r = spawnSync(process.execPath, ['--test', ...arquivos], {
   stdio: 'inherit',
   env: {
     ...process.env, ...gitEnv, CONTEXT_TOOLS_UPDATE_CHECK: '0', CONTEXT_TOOLS_LOCAL_COPY_CHECK: '0',
+    // Variáveis que um host (ex.: o Remote Claude) põe na sessão que roda os testes: cada teste que precisa liga a sua.
+    CONTEXT_TOOLS_HOST_MODE: '', CONTEXT_TOOLS_HOST_CONTINUATION: '', CONTEXT_TOOLS_HANDOFF_SIGNAL: '', CONTEXT_TOOLS_HANDOFF_THRESHOLD: '',
+    CONTEXT_TOOLS_MAP_NOTICE: '', CONTEXT_TOOLS_SESSION_TOOLS: '',
     CODEX_HOME: join(isolated, 'codex'), CLAUDE_CONFIG_DIR: join(isolated, 'claude'), CONTEXT_TOOLS_HOME: join(isolated, 'context-tools'),
   },
 });

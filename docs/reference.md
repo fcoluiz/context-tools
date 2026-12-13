@@ -344,6 +344,20 @@ active orchestrator main session keeps its own rule, which takes precedence, and
 session (`CONTEXT_TOOLS_HANDOFF_AUTO=1`) keeps its flow. Not to be confused with `CONTEXT_TOOLS_HOST`
 (`claude`/`codex`).
 
+**Host mode: hooks the host makes redundant exit without work.** A host that embeds the plugin in
+every session and already does part of its job sets `CONTEXT_TOOLS_HOST_MODE=remote-claude`. Then
+`pair.mjs --hook=*` and `work.mjs --session-start`/`--stop-report` exit at once; when the host also
+does the cut (`CONTEXT_TOOLS_HOST_CONTINUATION=1`), so do `handoff-meio-turno.mjs`,
+`handoff-lembrete.mjs` and `handoff.mjs --stop-report`/`--session-start` (without the cut, they are
+still the session's only handoff). The check is the first import of those scripts and imports
+nothing, so the process exits before loading the index, i18n or git: measured on one Windows machine,
+the work inside `handoff.mjs --stop-report` went from ~330–690 ms to ~130 ms and
+`handoff-meio-turno.mjs` to ~65 ms — the cost of starting Node itself stays, since the hook manifest
+is the same. In Codex the adapter skips the pair and worktree steps. Everything else keeps running:
+`handoff.mjs --prompt` (the host reads the signal), the write journal (it attributes edits to the
+right session in a shared worktree), maps, `pre-tool`, `grep-context`, `ct`, the MCP server and the
+`ct-*` agents. Unset or any other value changes nothing.
+
 **Compacting instead of splitting.** `handoff.mjs --compactar` (and the `compactar` answer) prints a
 ready `/compact <what to keep>` for whoever prefers to stay in the same session. It is **not**
 cheaper than splitting: `/compact` pays one more call that reads the whole context, right when it is

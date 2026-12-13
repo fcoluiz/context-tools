@@ -897,7 +897,9 @@ test('E2E: PreToolUse cala em busca textual, símbolo inexistente e outra ferram
   // certa, então falar seria só ruído.
   const raiz = repo({ comMapa: false });
   try {
-    writeFileSync(join(raiz, 'src', 'a.js'), 'export function existe() {}\n');
+    writeFileSync(join(raiz, 'src', 'a.js'), 'export function existe() {}\nexport function maxTokens() {}\nexport function tokenize() {}\n');
+    const comum = preTool({ tool_name: 'Grep', tool_input: { pattern: 'token' } }, raiz, 's0');
+    assert.equal(comum.stdout.trim(), '', 'palavra comum sem definição exata: os parciais são ruído');
     const regex = preTool({ tool_name: 'Grep', tool_input: { pattern: 'ai_triage\.flows.*' } }, raiz, 's1');
     assert.equal(regex.stdout.trim(), '', 'regex textual não é pergunta de símbolo');
     const ausente = preTool({ tool_name: 'Grep', tool_input: { pattern: 'NaoExisteEmLugarNenhum' } }, raiz, 's2');
@@ -2027,6 +2029,59 @@ test('E2E: principal ativa do orquestrador não recebe oferta de sessão nova, s
   } finally {
     for (const d of [raiz, transcritos, config]) rmSync(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
+});
+
+test('E2E: modo host (CONTEXT_TOOLS_HOST_MODE) — hooks redundantes saem sem trabalho; --prompt segue', () => {
+  const raiz = repo({ comMapa: false, comMudanca: true });
+  const transcritos = mkdtempSync(join(tmpdir(), 'ctx-transc-'));
+  const uso = (n) => JSON.stringify({
+    type: 'assistant', timestamp: new Date(17e11 + n * 60000).toISOString(),
+    message: { usage: { cache_read_input_tokens: 260000, cache_creation_input_tokens: 100 } },
+  });
+  const config = mkdtempSync(join(tmpdir(), 'ctx-claude-config-'));
+  const home = mkdtempSync(join(tmpdir(), 'ctx-home-'));
+  const host = 'remote-' + 'claude';
+  try {
+    for (const sid of ['host-modo', 'host-sem-corte']) writeFileSync(join(transcritos, `${sid}.jsonl`), Array.from({ length: 40 }, (_, i) => uso(i)).join('\n') + '\n');
+    // Limpa o que um host (ex.: o Remote Claude rodando estes testes) já pôs no ambiente.
+    const env = (extra, sid = 'host-modo') => ({ CLAUDE_CODE_SESSION_ID: sid, CONTEXT_TOOLS_TRANSCRIPTS: transcritos, CLAUDE_CONFIG_DIR: config, CONTEXT_TOOLS_HOME: home,
+      CONTEXT_TOOLS_HANDOFF_THRESHOLD: '', CONTEXT_TOOLS_HOST_CONTINUATION: '', CONTEXT_TOOLS_HANDOFF_SIGNAL: '', ...extra });
+    const lean = env({ CONTEXT_TOOLS_HOST_MODE: host, CONTEXT_TOOLS_HOST_CONTINUATION: '1' });
+    for (const [script, args] of [['handoff.mjs', ['--stop-report']], ['handoff.mjs', ['--session-start']], ['handoff-meio-turno.mjs', []],
+      ['handoff-lembrete.mjs', []], ['pair.mjs', ['--hook=prompt']], ['work.mjs', ['--stop-report']]]) {
+      const r = rodar(script, [...args, `--root=${raiz}`], raiz, lean, '{}');
+      assert.equal(r.status, 0, `${script} ${args}: ${r.stderr}`);
+      assert.equal(r.stdout, '', `${script} ${args} sai calado`);
+    }
+    assert.ok(!existsSync(join(raiz, '.claude', 'handoff-host-mod.md')), 'o Stop não gerou handoff');
+    const p = rodar('handoff.mjs', ['--prompt', `--root=${raiz}`], raiz, lean);
+    assert.equal(p.status, 0, p.stderr);
+    assert.match(p.stdout, /Continuing work from a previous session/, '--prompt continua: o host lê o sinal');
+    // Sem o corte do host, o handoff é o único que a sessão tem: o Stop fala.
+    const semCorte = rodar('handoff.mjs', ['--stop-report', `--root=${raiz}`], raiz, env({ CONTEXT_TOOLS_HOST_MODE: host }, 'host-sem-corte'), '{}');
+    assert.equal(semCorte.status, 0, semCorte.stderr);
+    assert.match(semCorte.stdout, /Session at \d+k tokens/, semCorte.stderr);
+  } finally {
+    for (const d of [raiz, transcritos, config, home]) rmSync(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  }
+});
+
+test('modo host: só os scripts de hook listados, só nos modos redundantes, só com o valor exato', async () => {
+  const { hookRedundante } = await import('../scripts/lib/host-gate.mjs');
+  const host = { CONTEXT_TOOLS_HOST_MODE: 'remote-' + 'claude' };
+  const corte = { ...host, CONTEXT_TOOLS_HOST_CONTINUATION: '1' };
+  const cmd = (script, ...args) => ['node', `C:\\x\\context-tools\\scripts\\${script}`, ...args];
+  assert.equal(hookRedundante(corte, cmd('handoff.mjs', '--stop-report')), true);
+  assert.equal(hookRedundante(corte, cmd('handoff.mjs', '--prompt')), false);
+  assert.equal(hookRedundante(host, cmd('handoff.mjs', '--stop-report')), false, 'sem o corte do host');
+  assert.equal(hookRedundante(host, cmd('handoff-meio-turno.mjs')), false);
+  assert.equal(hookRedundante(host, cmd('pair.mjs', '--hook=pre-tool')), true);
+  assert.equal(hookRedundante(host, cmd('pair.mjs', 'status')), false, 'o CLI da dupla segue');
+  assert.equal(hookRedundante(host, cmd('work.mjs', '--session-start')), true);
+  assert.equal(hookRedundante(corte, cmd('session-write-journal.mjs', '--pre-tool-use')), false, 'o diário fica');
+  assert.equal(hookRedundante(corte, cmd('lib/pair.mjs', '--hook=prompt')), false);
+  assert.equal(hookRedundante({ ...corte, CONTEXT_TOOLS_HOST_MODE: 'claude' }, cmd('handoff-lembrete.mjs')), false);
+  assert.equal(hookRedundante({}, cmd('handoff-lembrete.mjs')), false);
 });
 
 test('E2E: CONTEXT_TOOLS_HOST_CONTINUATION=1 cala a oferta de sessão nova; o handoff segue funcionando', () => {

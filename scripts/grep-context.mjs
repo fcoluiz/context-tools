@@ -23,6 +23,9 @@ import { readHookInput } from './lib/hook-input.mjs';
 
 const MAX_ARQUIVOS_LIDOS = 20;     // arquivos anotados; os demais são nomeados como não anotados
 const MAX_ARQUIVOS_VISTOS = 200;   // limite de memória para saídas enormes
+// Busca espalhada por mais arquivos que isso é palavra comum (`token`): o agente vai refinar, e
+// anotar 20 arquivos ao acaso só gasta token. Cala — o resultado do Grep já está completo.
+const MAX_ARQUIVOS_RELEVANTES = 30;
 const MAX_LINHAS_POR_ARQUIVO = 40;
 const MAX_BLOCO = 2000;
 const MAX_ASSINATURA = 140;
@@ -130,7 +133,7 @@ export async function executarGrepContext(entrada) {
   const alvo = ferramenta === 'Grep' ? String(evento.tool_input?.path ?? '') : '';
   const arquivoUnico = alvo && extname(alvo) ? alvo : null;
   const porArquivo = linhasPorArquivo(saida, arquivoUnico);
-  if (!porArquivo.size) return '';
+  if (!porArquivo.size || porArquivo.size > MAX_ARQUIVOS_RELEVANTES) return '';
 
   const { parserForExt } = await import('./outline.mjs');
   const { comIntervalos } = await import('./symbols.mjs');

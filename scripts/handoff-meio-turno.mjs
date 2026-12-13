@@ -19,6 +19,8 @@
 //
 // O Codex fica de fora pelo mesmo motivo do `stopReport`: lá não há aviso operacional de contexto.
 
+// Primeiro import: no modo host (lib/host-gate.mjs) o hook redundante sai antes de carregar o resto.
+import './lib/host-gate.mjs';
 import { resolveRoot, isMain, runtimeHost, loadConfig } from './lib/roots.mjs';
 import { sessionId, estadoDoAviso, comandoDoHandoff, LIMIAR_PADRAO, limiarDeContexto, modoSemUsuario } from './lib/handoff-estado.mjs';
 import { transcriptDaSessao, contextoAtual, metricasDaSessao } from './lib/sessao.mjs';

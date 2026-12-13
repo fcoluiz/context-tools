@@ -31,6 +31,8 @@
 //                              → imprime o handoff (o pendente, ou o da sessão <id>) e o apaga
 //   handoff.mjs --root=<dir>
 
+// Primeiro import: no modo host (lib/host-gate.mjs) o hook redundante sai antes de carregar o resto.
+import './lib/host-gate.mjs';
 import { writeFileSync, mkdirSync, existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { join, relative, resolve, isAbsolute } from 'node:path';

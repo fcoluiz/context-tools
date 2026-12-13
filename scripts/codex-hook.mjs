@@ -10,6 +10,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { recordMetric } from './lib/telemetry.mjs';
 import { readHookInput } from './lib/hook-input.mjs';
+import { modoHost } from './lib/host-gate.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const script = process.argv[2];
@@ -71,6 +72,7 @@ async function writeCaptureHint() {
 // Codex Desktop ignora em silêncio um hook que o usuário ainda não aprovou em /hooks. Sem dupla
 // ativa para esta sessão, só registra a sessão (no prompt) e devolve `null`.
 async function pairHook(kind) {
+  if (modoHost()) return null; // modo host: a dupla é redundante no Remote Claude (lib/host-gate.mjs)
   try {
     const sessionId = String(evento.session_id || '');
     const { findPairForSession, registerSession } = await import('./lib/pair.mjs');
@@ -103,6 +105,7 @@ async function delegationHook() {
 // da saída do handoff.mjs, que já é hook aprovado, pelo mesmo motivo da dupla. Sem `work.repos` na
 // config, `workHookText` devolve '' sem rodar git.
 async function withWorkHook(saida, kind) {
+  if (modoHost()) return saida; // modo host (lib/host-gate.mjs)
   try {
     const { workHookText } = await import('./work.mjs');
     const text = await workHookText(cwd, kind);

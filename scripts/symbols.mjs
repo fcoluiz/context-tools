@@ -558,6 +558,9 @@ function reportOne(query, { defs, byFile, byFilePos, fileCount, repos }, { wantA
   // e, sem mais nada, o hook cala e o Grep responde. Chave de configuração fica: às vezes é tudo.
   if (beforeGrep && !hits.some((h) => h.name.toLowerCase() === queryNua.toLowerCase())) {
     for (let i = hits.length - 1; i >= 0; i--) if (/^test /.test(hits[i].kind || '')) hits.splice(i, 1);
+    // Palavra comum só em minúsculas (`token`, `cache`): sem definição com esse nome exato, os
+    // parciais (`maxTokens`, `tokenize`, …) são ruído antes de uma busca textual — cala.
+    if (/^[a-z]+$/.test(queryNua)) hits.length = 0;
   }
 
   if (hits.length) {

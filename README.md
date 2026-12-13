@@ -83,6 +83,8 @@ in the Claude config folder, valid for 7 days), the hook only says to compact â€
 compacts on its own past its limit â€” and writes no resume prompt. Without that file nothing changes.
 A host that opens the new session on its own sets `CONTEXT_TOOLS_HOST_CONTINUATION=1`: then there is
 no offer either, only a one-line cost notice, and the handoff stays available for the host to request.
+A host that embeds the plugin in every session sets `CONTEXT_TOOLS_HOST_MODE=remote-claude`: the hooks it
+makes redundant (pair, worktrees and, when it does the cut, the handoff hooks) exit before loading anything.
 
 The "review the map" request goes only to the session that edited the covered files (a per-session
 write journal), so sessions sharing a worktree do not get each other's warnings; at session start a

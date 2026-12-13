@@ -85,6 +85,8 @@ configuração do Claude, válido por 7 dias), o hook só orienta a compactar �
 sozinho ao passar do limite — e não grava prompt de retomada. Sem esse arquivo, nada muda.
 Um host que abre a sessão nova por conta própria passa `CONTEXT_TOOLS_HOST_CONTINUATION=1`: aí também
 não há oferta, só uma linha de custo, e o handoff segue disponível para o host pedir.
+Um host que embute o plugin em toda sessão passa `CONTEXT_TOOLS_HOST_MODE=remote-claude`: os hooks que ele
+torna redundantes (dupla, worktrees e, quando ele faz o corte, os de handoff) saem antes de carregar qualquer coisa.
 
 O pedido de "revise o mapa" vai só para a sessão que editou os arquivos cobertos (um diário de
 escrita por sessão), então sessões que dividem um worktree não recebem o aviso umas das outras; no

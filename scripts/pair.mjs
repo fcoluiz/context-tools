@@ -15,6 +15,8 @@
 // Hooks do Claude: pair.mjs --hook=prompt|pre-tool|stop (evento no stdin). O Codex chama as
 // mesmas funções de dentro do codex-hook.mjs.
 
+// Primeiro import: no modo host (lib/host-gate.mjs) o hook redundante sai antes de carregar o resto.
+import './lib/host-gate.mjs';
 import { readFileSync } from 'node:fs';
 import { isMain, runtimeHost } from './lib/roots.mjs';
 import { readHookEvent } from './lib/hook-input.mjs';

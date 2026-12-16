@@ -13,6 +13,8 @@
 // preservado; projetos sem Git usam mtime como fallback. Stop filtra esse histórico pelo
 // baseline da sessão; health mantém a visão global. "Atualizado" nunca prova correção semântica.
 
+// Primeiro import: no modo host (lib/host-gate.mjs) o hook redundante sai antes de carregar o resto.
+import './lib/host-gate.mjs';
 import { readdirSync, readFileSync, existsSync, writeFileSync, statSync, mkdirSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { join, relative, basename, dirname, resolve, isAbsolute, sep } from 'node:path';

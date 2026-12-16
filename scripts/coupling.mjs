@@ -13,6 +13,8 @@
 // Confiança é DIRECIONAL: "leva junto" = P(o outro mudar | este mudou). Sem isso o alerta vira
 // ruído — um controller que muda toda semana não "exige" a rota só porque a rota nunca muda sozinha.
 
+// Primeiro import: no modo host (lib/host-gate.mjs) o hook redundante sai antes de carregar o resto.
+import './lib/host-gate.mjs';
 import { readFileSync, writeFileSync, existsSync, mkdirSync, renameSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { join, basename, dirname } from 'node:path';

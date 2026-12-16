@@ -85,6 +85,10 @@ A host that opens the new session on its own sets `CONTEXT_TOOLS_HOST_CONTINUATI
 no offer either, only a one-line cost notice, and the handoff stays available for the host to request.
 A host that embeds the plugin in every session sets `CONTEXT_TOOLS_HOST_MODE=remote-claude`: the hooks it
 makes redundant (pair, worktrees and, when it does the cut, the handoff hooks) exit before loading anything.
+Two more variables count only with it: `CONTEXT_TOOLS_HOST_HINTS=0` turns off the per-tool hints
+(`pre-tool`, `grep-context`), and `CONTEXT_TOOLS_HOST_KNOWLEDGE=delegate` swaps the end-of-turn
+knowledge notices for a single request, on the turn that commits covered source, to delegate the doc
+review to `ct-map-keeper` (Sonnet, low effort) with `review.mjs plan --session=<id>`. Unset, nothing changes.
 
 The "review the map" request goes only to the session that edited the covered files (a per-session
 write journal), so sessions sharing a worktree do not get each other's warnings; at session start a

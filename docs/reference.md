@@ -355,8 +355,35 @@ the work inside `handoff.mjs --stop-report` went from ~330–690 ms to ~130 ms a
 `handoff-meio-turno.mjs` to ~65 ms — the cost of starting Node itself stays, since the hook manifest
 is the same. In Codex the adapter skips the pair and worktree steps. Everything else keeps running:
 `handoff.mjs --prompt` (the host reads the signal), the write journal (it attributes edits to the
-right session in a shared worktree), maps, `pre-tool`, `grep-context`, `ct`, the MCP server and the
-`ct-*` agents. Unset or any other value changes nothing.
+right session in a shared worktree), maps, `ct`, the MCP server and the `ct-*` agents; `pre-tool`,
+`grep-context` and the end-of-turn knowledge notices only change with the variables below. Unset or
+any other value changes nothing.
+
+**Host mode: hints off and delegated knowledge upkeep.** Two more variables count only together with
+`CONTEXT_TOOLS_HOST_MODE`:
+
+- `CONTEXT_TOOLS_HOST_HINTS=0`: `pre-tool.mjs` and `grep-context.mjs` exit in the same first import.
+  In Codex the adapter skips the hint but keeps the delegation guard and the write journal.
+- `CONTEXT_TOOLS_HOST_KNOWLEDGE=delegate`: the end-of-turn notices go quiet (`context-maps.mjs
+  --stop-report`, `coupling.mjs --changed --hook`, and the warning and capture suggestion of
+  `context-docs.mjs --stop-report`). In their place, Claude's `Stop` blocks **once**, with a short,
+  fixed reason: delegate to `ct-map-keeper` (`model: "sonnet"`, low effort) the plan from
+  `review.mjs plan --session=<id>`, then commit the docs too. It fires only when, with git, a commit
+  made since the session's last `Stop` carries a source the session wrote (write journal) and that a
+  map or `ai-context` document covers; without git, when the session wrote a covered source, at most
+  once every 30 minutes per session. It reuses the automatic review queue: at most 8 items per block
+  (the rest goes with the next delivery), an item with `ack` does not come back, a `defer`red item
+  stays quiet until its source changes again, and on the continuation (`stop_hook_active`) whatever
+  the subagent did not close becomes `deferred` with no new cycle. A source no document covers
+  produces nothing — there is no coverage item, nothing is created from scratch. **In Codex this
+  variable changes nothing**: the session keeps reviewing by itself as today, because the `ct-*`
+  agents are not installed there and a Codex subagent call cannot choose its model.
+
+`review.mjs plan --session=<id>|--all [--max=N] [--json]` lists what to review: with `--session`, the
+sources that session wrote (write journal); with `--all`, the whole project. It reuses the review
+engine (findings, queue, revision), lists only items that have a document and are `ready` or claimed
+by that session, oldest first, up to `--max` (default 8), and prints the `ack`/`defer` commands. It
+claims nothing. A session the write journal has no record of exits with 1 and says so.
 
 **Compacting instead of splitting.** `handoff.mjs --compactar` (and the `compactar` answer) prints a
 ready `/compact <what to keep>` for whoever prefers to stay in the same session. It is **not**
@@ -1775,6 +1802,7 @@ node "${PLUGIN_ROOT}/scripts/review.mjs" show --id=ID --json
 node "${PLUGIN_ROOT}/scripts/review.mjs" ack --id=ID --revision=REVISION --reviewed
 node "${PLUGIN_ROOT}/scripts/review.mjs" defer --id=ID --reason=insufficient-evidence
 node "${PLUGIN_ROOT}/scripts/review.mjs" retry --id=ID
+node "${PLUGIN_ROOT}/scripts/review.mjs" plan --session=ID --max=8 --json
 ```
 
 `ack --source=KEY` supports partial review. The helper preserves other fingerprints and prose,

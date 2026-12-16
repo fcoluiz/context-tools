@@ -9,10 +9,25 @@ import { reviewFinding } from './lib/review-findings.mjs';
 import { reconcileReviews } from './lib/auto-review-state.mjs';
 import { documentDependencies } from './lib/document-dependencies.mjs';
 
-function main() {
+async function main() {
   const root = resolveRoot();
   const args = process.argv.slice(2);
   const action = args.find((arg) => !arg.startsWith('--')) || 'status';
+  if (action === 'plan') {
+    // O plano que o `ct-map-keeper` segue (lib/knowledge-delegate.mjs): só lista, não reivindica.
+    const session = args.find((arg) => arg.startsWith('--session='))?.slice(10);
+    const all = args.includes('--all');
+    if (!all && !session) throw new Error('plan requires --session=ID or --all');
+    const { reviewPlan, renderReviewPlan, validSessionId, PLAN_MAX } = await import('./lib/knowledge-delegate.mjs');
+    if (!all && !validSessionId(session)) throw new Error('invalid --session');
+    const rawMax = args.find((arg) => arg.startsWith('--max='))?.slice(6);
+    const max = rawMax === undefined ? PLAN_MAX : Number.parseInt(rawMax, 10);
+    if (!Number.isInteger(max) || max < 1 || max > 100) throw new Error('--max must be an integer from 1 to 100');
+    const plan = reviewPlan(root, { sessionId: session, all, max });
+    console.log(args.includes('--json') ? JSON.stringify(plan, null, 2) : renderReviewPlan(plan));
+    if (plan.status === 'unavailable') process.exitCode = 1;
+    return;
+  }
   const id = args.find((arg) => arg.startsWith('--id='))?.slice(5);
   const loaded = readReviewState(root);
   if (!loaded.ok) throw new Error(loaded.reason);
@@ -77,10 +92,10 @@ function main() {
     const completed = parsed.valid && completionSources.every((source) => parsed.sources[source.key] === source.fingerprint && target.current.sources[source.key] === source.fingerprint);
     if (completed) result = setReviewDisposition(root, id, 'complete', 'verified-metadata', entry.finding.revision);
     else result = { ok: true, value: { status: 'partial', checkedKeys } };
-  } else throw new Error('usage: review.mjs status|show|ack|defer|retry [--id=ID]');
+  } else throw new Error('usage: review.mjs status|show|ack|defer|retry [--id=ID] | plan --session=ID|--all [--max=N] [--json]');
   if (!result.ok) throw new Error(result.message || result.reason);
   console.log(JSON.stringify({ ok: true, action, id, result: result.value }, null, 2));
 }
 if (isMain(import.meta.url)) {
-  try { main(); } catch (error) { console.error(`context-tools review: ${sanitizeModelText(error.message,300)}`); process.exitCode = 1; }
+  try { await main(); } catch (error) { console.error(`context-tools review: ${sanitizeModelText(error.message,300)}`); process.exitCode = 1; }
 }

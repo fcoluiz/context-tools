@@ -8,6 +8,32 @@ reconstructed from git history.
 
 ## [Unreleased]
 
+### Added
+- **Host mode: `CONTEXT_TOOLS_HOST_HINTS=0` turns off the per-tool hints.** With
+  `CONTEXT_TOOLS_HOST_MODE` set, `pre-tool.mjs` and `grep-context.mjs` exit in their first import
+  (`scripts/lib/host-gate.mjs`); in Codex the adapter skips the hint and keeps the delegation guard and
+  the write journal. Motivation, measured by the host's `health` on 2026-12-16: 3 of 97 hints "used"
+  (the file was opened in the next 6 calls — correlation, not cause), at 0.5–2.5 s per Grep or Bash call.
+- **Host mode: `CONTEXT_TOOLS_HOST_KNOWLEDGE=delegate` keeps docs current through a cheap subagent.**
+  The end-of-turn notices go quiet (`context-maps --stop-report`, `context-docs --stop-report`,
+  `coupling --changed --hook`); instead Claude's `Stop` blocks once, with a short fixed reason, asking
+  to delegate to `ct-map-keeper` (`model: "sonnet"`, low effort) the plan from `review.mjs plan
+  --session=<id>` and to commit the docs too. With git it fires only on a turn whose new commit carries
+  a source the session wrote and a map or `ai-context` document covers; without git, on a turn that
+  wrote a covered source, at most once every 30 minutes per session. It reuses the automatic review
+  queue (`ack` closes, `defer` stays quiet until the source changes, the `stop_hook_active`
+  continuation never starts a new cycle), at most 8 items per block; with no document tied to the
+  change it emits nothing. In Codex the variable changes nothing: the `ct-*` agents are not installed
+  there and a Codex subagent call cannot choose its model, so the session keeps reviewing by itself.
+  The block costs one short extra turn of the main session plus the subagent; that cost per delivery
+  is **not measured yet**.
+- **`review.mjs plan --session=<id>|--all [--max=N] [--json]`.** Lists what to review — the sources a
+  session wrote, or the whole project — from the same findings, queue and revisions as the automatic
+  review: items with a document that are `ready` or claimed by that session, oldest first, up to
+  `--max` (default 8), with the `ack`/`defer` commands. It claims nothing.
+
+Unset, nothing changes: the CLI, the desktop app and a Codex opened by hand behave exactly as in 2.26.0.
+
 ## [2.26.0] — 2026-12-13
 
 ### Added

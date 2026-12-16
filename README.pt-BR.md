@@ -87,6 +87,10 @@ Um host que abre a sessão nova por conta própria passa `CONTEXT_TOOLS_HOST_CON
 não há oferta, só uma linha de custo, e o handoff segue disponível para o host pedir.
 Um host que embute o plugin em toda sessão passa `CONTEXT_TOOLS_HOST_MODE=remote-claude`: os hooks que ele
 torna redundantes (dupla, worktrees e, quando ele faz o corte, os de handoff) saem antes de carregar qualquer coisa.
+Mais duas variáveis só valem junto com ela: `CONTEXT_TOOLS_HOST_HINTS=0` desliga as dicas por
+ferramenta (`pre-tool`, `grep-context`), e `CONTEXT_TOOLS_HOST_KNOWLEDGE=delegate` troca os avisos de
+conhecimento do fim do turno por um pedido único, no turno que commita fonte coberta, de delegar a
+revisão da doc ao `ct-map-keeper` (Sonnet, esforço baixo) com `review.mjs plan --session=<id>`. Sem elas, nada muda.
 
 O pedido de "revise o mapa" vai só para a sessão que editou os arquivos cobertos (um diário de
 escrita por sessão), então sessões que dividem um worktree não recebem o aviso umas das outras; no

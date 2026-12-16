@@ -20,6 +20,7 @@ import {
 } from './lib/documentation.mjs';
 import { contextMapsPromptAudit, contextMapsStopReport } from './context-maps.mjs';
 import { isClaudeStopContinuation, readHookEvent } from './lib/hook-input.mjs';
+import { conhecimentoDelegado } from './lib/host-gate.mjs';
 
 function arg(name, fallback = null) {
   const item = process.argv.find((value) => value.startsWith(`${name}=`));
@@ -114,6 +115,14 @@ async function main() {
       return;
     }
     const event = await readHookEvent();
+    // Modo host com conhecimento delegado (lib/host-gate.mjs): o aviso e a sugestão de registro
+    // calam; no lugar, no máximo um bloqueio que manda o `ct-map-keeper` revisar (lib/knowledge-delegate.mjs).
+    if (conhecimentoDelegado()) {
+      const { knowledgeDelegateStop } = await import('./lib/knowledge-delegate.mjs');
+      const output = knowledgeDelegateStop(root, event);
+      if (output) process.stdout.write(output);
+      return;
+    }
     if (isClaudeStopContinuation(event, 'claude')) return;
     let captureHint = '';
     try {

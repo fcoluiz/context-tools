@@ -23,6 +23,8 @@
 // mesmo assim, e o processo custava 167 ms contra os 128 ms de um Node vazio. Carregar só
 // quando vai usar devolve esses ~39 ms a cada Grep descartado, e num projeto que o índice nem
 // consegue ler devolve 100% deles — que é justamente onde o plugin não pode cobrar nada.
+// Primeiro import: no modo host (lib/host-gate.mjs) o hook redundante sai antes de carregar o resto.
+import './lib/host-gate.mjs';
 import { readFileSync, writeFileSync, mkdirSync, openSync, closeSync, statSync, unlinkSync } from 'node:fs';
 import { join, dirname, extname } from 'node:path';
 import { resolveRoot, safe, loadConfig, isMain, statePath } from './lib/roots.mjs';

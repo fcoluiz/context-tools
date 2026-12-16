@@ -340,8 +340,35 @@ dentro do `handoff.mjs --stop-report` caiu de ~330–690 ms para ~130 ms e o do
 `handoff-meio-turno.mjs` para ~65 ms — o custo de abrir o próprio Node fica, porque o manifesto de
 hooks é o mesmo. No Codex o adaptador pula as etapas da dupla e dos worktrees. O resto segue rodando:
 `handoff.mjs --prompt` (o host lê o sinal), o diário de escrita (atribui as edições à sessão certa
-num worktree compartilhado), mapas, `pre-tool`, `grep-context`, `ct`, o servidor MCP e os agentes
-`ct-*`. Ausente ou com outro valor, nada muda.
+num worktree compartilhado), mapas, `ct`, o servidor MCP e os agentes `ct-*`; `pre-tool`,
+`grep-context` e os avisos de conhecimento do fim do turno só mudam com as variáveis abaixo. Ausente
+ou com outro valor, nada muda.
+
+**Modo host: dicas desligadas e manutenção de conhecimento delegada.** Mais duas variáveis só valem
+junto com `CONTEXT_TOOLS_HOST_MODE`:
+
+- `CONTEXT_TOOLS_HOST_HINTS=0`: `pre-tool.mjs` e `grep-context.mjs` saem no mesmo primeiro import. No
+  Codex o adaptador pula a dica, mas mantém a trava de delegação e o diário de escrita.
+- `CONTEXT_TOOLS_HOST_KNOWLEDGE=delegate`: os avisos de fim de turno calam (`context-maps.mjs
+  --stop-report`, `coupling.mjs --changed --hook`, e o aviso e a sugestão de registro do
+  `context-docs.mjs --stop-report`). No lugar deles, o `Stop` do Claude bloqueia **uma vez**, com um
+  motivo curto e fixo: delegar ao `ct-map-keeper` (`model: "sonnet"`, esforço baixo) o plano de
+  `review.mjs plan --session=<id>`, e depois commitar a doc junto. Só dispara quando, com git, um
+  commit feito desde o último `Stop` da sessão leva uma fonte que a sessão escreveu (diário de
+  escrita) e que um mapa ou documento do `ai-context` cobre; sem git, quando a sessão escreveu fonte
+  coberta, no máximo uma vez a cada 30 minutos por sessão. Reusa a fila da revisão automática: no
+  máximo 8 itens por bloqueio (o resto vai na próxima entrega), item com `ack` não volta, item com
+  `defer` fica quieto até a fonte mudar de novo, e na continuação (`stop_hook_active`) o que o
+  subagente não fechou vira `deferred`, sem novo ciclo. Fonte que nenhum documento cobre não gera
+  nada — não há item de cobertura, nada é criado do zero. **No Codex esta variável não muda nada**: a
+  sessão segue revisando sozinha como hoje, porque os agentes `ct-*` não são instalados lá e a
+  chamada de subagente do Codex não escolhe o modelo.
+
+`review.mjs plan --session=<id>|--all [--max=N] [--json]` lista o que revisar: com `--session`, as
+fontes que aquela sessão escreveu (diário de escrita); com `--all`, o projeto inteiro. Reusa o motor
+de revisão (achados, fila, revisão), lista só itens com documento que estejam `ready` ou reivindicados
+por aquela sessão, do mais antigo ao mais novo, até `--max` (padrão 8), e imprime os comandos de
+`ack`/`defer`. Não reivindica nada. Sessão sem registro no diário de escrita sai com 1 e diz isso.
 
 **Compactar em vez de dividir.** `handoff.mjs --compactar` (e a resposta `compactar`) imprime um
 `/compact <o que manter>` pronto, para quem prefere seguir na mesma sessão. **Não** é mais barato
@@ -1754,6 +1781,7 @@ node "${PLUGIN_ROOT}/scripts/review.mjs" show --id=ID --json
 node "${PLUGIN_ROOT}/scripts/review.mjs" ack --id=ID --revision=REVISION --reviewed
 node "${PLUGIN_ROOT}/scripts/review.mjs" defer --id=ID --reason=insufficient-evidence
 node "${PLUGIN_ROOT}/scripts/review.mjs" retry --id=ID
+node "${PLUGIN_ROOT}/scripts/review.mjs" plan --session=ID --max=8 --json
 ```
 
 `ack --source=CHAVE` permite revisão parcial. O helper preserva fingerprints de outras fontes e

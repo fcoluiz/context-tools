@@ -13,7 +13,7 @@ import { updateReviewMetadata } from './review-metadata.mjs';
 const pathKey = (path) => process.platform === 'win32' ? resolve(path).toLowerCase() : resolve(path);
 // O agente roda isto no próprio shell, sem o ambiente do hook: raiz e host vão explícitos, senão a
 // fila é procurada em outro diretório de estado e todo ack falha com "unknown review id".
-const reviewCommand = (root) => `node "${join(scriptDir(), 'review.mjs')}" --root="${resolve(root)}" --host=${runtimeHost()}`;
+export const reviewCommand = (root) => `node "${join(scriptDir(), 'review.mjs')}" --root="${resolve(root)}" --host=${runtimeHost()}`;
 
 export function codexReviewOutput(result) {
   if (!result.prompt) return '';
@@ -50,28 +50,22 @@ export function reviewPromptPlan(root, findings, { budget = 3200, limit = 3 } = 
   return { findings: selected, render: (items) => renderPrompt(root, items, inline) };
 }
 
-export function executeContextReview(root, { sessionId, turnId, continuation = false } = {}) {
-  const started = performance.now();
-  const cache = createFingerprintCache();
+/**
+ * Achados de revisão das fontes `files` (caminhos absolutos que a sessão escreveu), ou do projeto
+ * inteiro com `files: null`. Sincroniza só o digest das fontes próprias (`sync`); nunca grava
+ * a fila — quem chama decide entre `reconcileReviews`, reivindicar ou só listar.
+ */
+export function collectReviewFindings(root, { sessionId, files = null, forceDocuments = new Set(), cache = createFingerprintCache(), sync = true } = {}) {
   const issues = [];
   const findings = new Map();
   const reviewed = [];
-  const parent = dirname(resolve(root));
-  const files = sessionWriteFiles(root, parent, sessionId, { turnId });
-  const active = continuation ? activeSessionReviews(root, sessionId) : [];
-  const forceDocuments = new Set(active.filter((finding) => finding.document).map((finding) => resolve(root, finding.document)));
-  if (files === null) return { status: 'incomplete', issues: [{ kind: sessionWriteJournalDiagnostics(root, sessionId).status }], findings: [], durationMs: performance.now()-started, cache };
-  if (!files.length && !forceDocuments.size) {
-    if (continuation) finishSessionReviews(root, sessionId);
-    return { status: 'clean', findings: [], issues: [], continuation,
-      prompt: active.length ? `Context review remains pending for ${active.length} item(s). Explain the limitation briefly; use ${reviewCommand(root)} status for the local queue. Do not start another automatic cycle.` : '',
-      durationMs: performance.now()-started, cache };
-  }
-  const owned = new Set(files.map((file) => pathKey(resolve(parent, file))));
+  const all = files === null;
+  const owned = new Set((files || []).map(pathKey));
   let synchronized = 0;
   const publish = (finding) => {
-    const ownSources = finding.sources.filter((source) => owned.has(pathKey(source.path)));
-    if (finding.reason === 'digest-sync' && (ownSources.length || forceDocuments.has(resolve(root, finding.document)))) {
+    const ownSources = all ? finding.sources : finding.sources.filter((source) => owned.has(pathKey(source.path)));
+    if (finding.reason === 'digest-sync') {
+      if (!sync || !(ownSources.length || forceDocuments.has(resolve(root, finding.document)))) return;
       const update = updateReviewMetadata(root, finding, { syncOnly: true });
       if (update.ok) { synchronized += Number(update.value.changed); reviewed.push(finding); }
       else issues.push({ kind: 'metadata-sync-failed', document: finding.document, reason: update.message || update.reason });
@@ -86,13 +80,35 @@ export function executeContextReview(root, { sessionId, turnId, continuation = f
     const rel = relative(resolve(repo), path);
     return rel && rel !== '..' && !rel.startsWith(`..${process.platform === 'win32' ? '\\' : '/'}`) && !/^(?:[A-Za-z]:|\/)/.test(rel);
   }).map((path) => relative(resolve(repo), path));
-  const options = { sessionOnly: true, sessionId, sessionFiles, dedupe: false, fingerprintCache: cache, forceDocuments, onFinding: publish,
+  const common = { dedupe: false, fingerprintCache: cache, onFinding: publish,
     onReviewed: (finding) => reviewed.push(finding), onIssue: (issue) => { if (issue.kind !== 'documentation-disabled') issues.push(issue); } };
+  const options = all ? { ...common, sessionOnly: false } : { ...common, sessionOnly: true, sessionId, sessionFiles, forceDocuments };
   const cfg = loadConfig(root);
   for (const collector of [() => contextMapsStopReport(root, options), () => documentationStopReport(root, cfg, options)]) {
     try { collector(); } catch (error) { issues.push({ kind: 'collector-error', reason: String(error.message).slice(0,200) }); }
   }
-  const relevant = [...findings.values()];
+  return { findings: [...findings.values()], reviewed, issues, synchronized };
+}
+
+export function executeContextReview(root, { sessionId, turnId, continuation = false } = {}) {
+  const started = performance.now();
+  const cache = createFingerprintCache();
+  const issues = [];
+  const parent = dirname(resolve(root));
+  const files = sessionWriteFiles(root, parent, sessionId, { turnId });
+  const active = continuation ? activeSessionReviews(root, sessionId) : [];
+  const forceDocuments = new Set(active.filter((finding) => finding.document).map((finding) => resolve(root, finding.document)));
+  if (files === null) return { status: 'incomplete', issues: [{ kind: sessionWriteJournalDiagnostics(root, sessionId).status }], findings: [], durationMs: performance.now()-started, cache };
+  if (!files.length && !forceDocuments.size) {
+    if (continuation) finishSessionReviews(root, sessionId);
+    return { status: 'clean', findings: [], issues: [], continuation,
+      prompt: active.length ? `Context review remains pending for ${active.length} item(s). Explain the limitation briefly; use ${reviewCommand(root)} status for the local queue. Do not start another automatic cycle.` : '',
+      durationMs: performance.now()-started, cache };
+  }
+  const collected = collectReviewFindings(root, { sessionId, files: files.map((file) => resolve(parent, file)), forceDocuments, cache });
+  issues.push(...collected.issues);
+  const { reviewed, synchronized } = collected;
+  const relevant = collected.findings;
   const reconciled = reconcileReviews(root, { findings: relevant, reviewed });
   if (!reconciled.ok) issues.push({ kind: reconciled.reason });
   else if (reconciled.value.capacity) issues.push({ kind: 'review-queue-capacity', count: reconciled.value.capacity });

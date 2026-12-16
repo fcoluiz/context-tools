@@ -15,6 +15,8 @@
 //   Corte nunca é silencioso. Na rodada 2 do benchmark, a lista parava em 8 arquivos sem avisar, e
 //   o agente tratou como completa uma lista sem os 4 chamadores de um dos arquivos cortados.
 
+// Primeiro import: no modo host (lib/host-gate.mjs) o hook redundante sai antes de carregar o resto.
+import './lib/host-gate.mjs';
 import { extname, isAbsolute, relative, resolve } from 'node:path';
 import { resolveRoot, safe, loadConfig, isMain, lerTexto, sanitizeModelText } from './lib/roots.mjs';
 import { writeHookOutput, claimToolUse } from './lib/hook-output.mjs';

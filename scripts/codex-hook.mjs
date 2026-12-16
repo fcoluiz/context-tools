@@ -10,7 +10,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { recordMetric } from './lib/telemetry.mjs';
 import { readHookInput } from './lib/hook-input.mjs';
-import { modoHost } from './lib/host-gate.mjs';
+import { modoHost, dicasDesligadas } from './lib/host-gate.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const script = process.argv[2];
@@ -162,6 +162,8 @@ async function main() {
         const { recordSessionWriteEvent } = await import('./lib/session-write-journal.mjs');
         recordSessionWriteEvent(cwd, evento, '--pre-tool-use');
       }
+      // Dicas desligadas pelo host (lib/host-gate.mjs): a trava de delegação e o diário acima ficam.
+      if (dicasDesligadas()) return 0;
       const { executarPreTool } = await import('./pre-tool.mjs');
       const saida = await executarPreTool(evento);
       if (saida) process.stdout.write(saida);
@@ -174,6 +176,7 @@ async function main() {
   // PostToolUse de todo Bash: o mesmo motivo do PreToolUse para não abrir um segundo Node.
   // `executarGrepContext` sai na hora quando o comando não é rg/grep.
   if (script === 'grep-context.mjs') {
+    if (dicasDesligadas()) return 0; // dicas desligadas pelo host (lib/host-gate.mjs)
     try {
       process.chdir(cwd);
       const { executarGrepContext } = await import('./grep-context.mjs');

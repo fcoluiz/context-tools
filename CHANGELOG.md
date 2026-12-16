@@ -8,6 +8,8 @@ reconstructed from git history.
 
 ## [Unreleased]
 
+## [2.27.0] — 2026-12-16
+
 ### Added
 - **Host mode: `CONTEXT_TOOLS_HOST_HINTS=0` turns off the per-tool hints.** With
   `CONTEXT_TOOLS_HOST_MODE` set, `pre-tool.mjs` and `grep-context.mjs` exit in their first import

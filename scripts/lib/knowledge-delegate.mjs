@@ -16,6 +16,7 @@
 // subagente não fechou viram `deferred` sem novo ciclo. Sem doc ligada ao que mudou, nada sai.
 // Item de cobertura (fonte sem doc nenhuma) fica de fora: nada é criado do zero por aqui.
 import { execFileSync } from 'node:child_process';
+import { realpathSync } from 'node:fs';
 import { dirname, isAbsolute, relative, resolve } from 'node:path';
 import { loadConfig, statePath } from './roots.mjs';
 import { readState, transactState } from './state-store.mjs';
@@ -48,7 +49,14 @@ const nulList = (out) => (out || '').split('\0').filter(Boolean);
 /** Fontes que a sessão escreveu e já commitou, quando um commit novo (desde o último Stop dela) levou alguma. */
 function committedSources(top, written, previousHead, head) {
   const byRel = new Map();
-  for (const path of written) if (within(top, path)) byRel.set(relative(top, path).replace(/\\/g, '/'), path);
+  // O git devolve o caminho real (`/private/var` no macOS, nome longo em vez do 8.3 no Windows);
+  // o diário guarda o caminho como a sessão o usou. Compara os dois pelo caminho real.
+  const real = (path) => { try { return realpathSync.native(path); } catch { return resolve(path); } };
+  const realTop = real(top);
+  for (const path of written) {
+    const actual = real(path);
+    if (within(realTop, actual)) byRel.set(relative(realTop, actual).replace(/\\/g, '/'), path);
+  }
   if (!byRel.size) return [];
   const rels = [...byRel.keys()];
   const tracked = nulList(git(top, ['ls-files', '-z', '--', ...rels]));

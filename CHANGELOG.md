@@ -8,6 +8,22 @@ reconstructed from git history.
 
 ## [Unreleased]
 
+## [2.27.1] — 2026-12-18
+
+### Fixed
+- **Host mode, delegated knowledge upkeep: commits made in a worktree were never reviewed.** The
+  `Stop` looked only at the HEAD of the session's own checkout and ran `git ls-files` there, so a
+  commit in `.worktrees/<branch>` (where the host's sessions commit almost everything) moved nothing
+  and matched no tracked path: silence. Measured on the host's own repository on 2026-12-18: 5 stale
+  `ai-context/` documents and no block in 2 days, while the write journal held the worktree paths.
+  The session's writes are now grouped by the worktree each file lives in, the HEAD is kept per
+  (session, worktree), and the review runs against that worktree's docs and queue: the block's
+  `review.mjs ... plan` carries the worktree's `--root`, and `plan --session` run there finds the
+  session's journal in another worktree of the same repository. Still one block per delivery, at
+  most 8 items across worktrees. The delegation guard now lets `ct-map-keeper` edit maps and
+  `ai-context/` inside a nested git checkout (a folder with `.git` below the session root) — before,
+  `.worktrees/<branch>/ai-context/...` was refused as outside its scope.
+
 ## [2.27.0] — 2026-12-16
 
 ### Added

@@ -127,6 +127,12 @@ test('delegação: a trava por papel (só-leitura, sem escopo, dentro, fora, map
   assert.equal(deny(edit(project, '.claude/context/area.md', 'ct-map-keeper')), null, 'mapas sem declarar');
   assert.equal(deny(edit(project, 'ai-context/features/x.md', 'ct-map-keeper')), null);
   assert.match(deny(edit(project, 'src/a.ts', 'ct-map-keeper')), /outside/);
+  // Worktree aninhado (modo host delegado): as docs DO worktree, sim; o código dele, não.
+  mkdirSync(join(project, '.worktrees', 'feat'), { recursive: true });
+  writeFileSync(join(project, '.worktrees', 'feat', '.git'), 'gitdir: x\n');
+  assert.equal(deny(edit(project, '.worktrees/feat/ai-context/x.md', 'ct-map-keeper')), null);
+  assert.match(deny(edit(project, '.worktrees/feat/src/a.ts', 'ct-map-keeper')), /outside/);
+  assert.match(deny(edit(project, '.worktrees/sem-git/ai-context/x.md', 'ct-map-keeper')), /outside/);
   // Hook disparado de uma subpasta: o ticket gravado na raiz continua valendo.
   assert.equal(delegationDenial({ event: edit(project, 'src/a.ts', 'ct-executor'), cwd: join(project, 'src'), env }), null);
   // Codex: apply_patch com dois arquivos, um fora.

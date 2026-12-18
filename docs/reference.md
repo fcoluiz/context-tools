@@ -375,7 +375,11 @@ any other value changes nothing.
   (the rest goes with the next delivery), an item with `ack` does not come back, a `defer`red item
   stays quiet until its source changes again, and on the continuation (`stop_hook_active`) whatever
   the subagent did not close becomes `deferred` with no new cycle. A source no document covers
-  produces nothing — there is no coverage item, nothing is created from scratch. **In Codex this
+  produces nothing — there is no coverage item, nothing is created from scratch. A commit made in a
+  worktree (for example `.worktrees/<branch>` inside the checkout the session runs in) counts by that
+  worktree's HEAD, and the review uses its docs and queue: the block's `plan` carries the worktree's
+  `--root`, so the docs go in the same PR, and the delegation guard lets `ct-map-keeper` edit the maps
+  and `ai-context/` of a nested git checkout. **In Codex this
   variable changes nothing**: the session keeps reviewing by itself as today, because the `ct-*`
   agents are not installed there and a Codex subagent call cannot choose its model.
 
@@ -1005,7 +1009,7 @@ The repository also carries a Codex repo marketplace at `.agents/plugins/marketp
 configure that marketplace and install the tagged plugin from Codex:
 
 ```bash
-codex plugin marketplace add fcoluiz/context-tools --ref v2.27.0
+codex plugin marketplace add fcoluiz/context-tools --ref v2.27.1
 codex
 /plugins
 ```
@@ -1022,7 +1026,7 @@ Claude Code's CLI has non-interactive `plugin marketplace`/`plugin` subcommands 
 Codex ones above:
 
 ```bash
-claude plugin marketplace add fcoluiz/context-tools@v2.27.0 --scope project
+claude plugin marketplace add fcoluiz/context-tools@v2.27.1 --scope project
 claude plugin install context-tools@context-tools --scope project
 ```
 

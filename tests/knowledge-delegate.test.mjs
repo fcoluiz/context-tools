@@ -3,7 +3,7 @@
 // Os hooks rodam como processo, como o Claude Code roda; o diário de escrita é gravado em processo.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, realpathSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -219,4 +219,54 @@ test('E2E delegado com git: no máximo 8 documentos por bloqueio; o resto vai na
   editar(raiz, 'sess-teto', 'src/extra.js', 'export const extra = 1;\n');
   g('commit', '-qam', 'próxima entrega');
   assert.match(bloqueio(stop(raiz, 'sess-teto'))?.reason || '', /by 1 document\(s\)/, 'só o que passou do teto; os adiados não voltam');
+}));
+
+test('E2E delegado com git: commit num worktree dentro do repo bloqueia com as docs e a fila DAQUELE worktree', () => projeto({}, ({ raiz, g }) => {
+  mapa(raiz, 'area', ['src/a.js']);
+  writeFileSync(join(raiz, '.gitignore'), '.worktrees/\n.claude/.*\n');
+  g('add', '-A'); g('commit', '-qm', 'base');
+  assert.equal(g('worktree', 'add', '-q', '-b', 'feat', join(raiz, '.worktrees', 'feat')).status, 0);
+  const wt = join(raiz, '.worktrees', 'feat');
+  const gw = (...a) => spawnSync('git', ['-C', wt, ...a], { encoding: 'utf8' });
+  recordSessionWriteEvent(raiz, { session_id: 'sess-wt' }, '--session-start');
+  // No Windows, a sessão pode usar outra caixa no caminho: o diário guarda como veio.
+  const alvo = process.platform === 'win32' ? join(raiz, '.WORKTREES', 'Feat', 'src', 'a.js') : join(wt, 'src', 'a.js');
+  const ev = { session_id: 'sess-wt', tool_use_id: `e${++seq}`, tool_name: 'Write', tool_input: { file_path: alvo }, tool_response: { success: true } };
+  assert.equal(recordSessionWriteEvent(raiz, ev, '--pre-tool-use').status, 'captured');
+  writeFileSync(alvo, 'export function alfa() { return 10; }\n');
+  assert.equal(recordSessionWriteEvent(raiz, ev, '--post-tool-use').status, 'recorded');
+  assert.equal(bloqueio(stop(raiz, 'sess-wt')), null, 'escreveu e não commitou: silêncio');
+  gw('commit', '-qam', 'muda a no worktree');
+  const b = bloqueio(stop(raiz, 'sess-wt'));
+  assert.equal(b?.decision, 'block', 'o commit no worktree não move o HEAD do principal, mas conta');
+  const raizPlano = b.reason.match(/--root="([^"]+)"/)[1];
+  const norm = (p) => (process.platform === 'win32' ? realpathSync.native(p).toLowerCase() : realpathSync.native(p));
+  assert.equal(norm(raizPlano), norm(wt), 'o plano roda no worktree, para a doc ir no mesmo PR');
+  assert.equal(bloqueio(stop(raiz, 'sess-wt')), null, 'sem commit novo, não repete');
+  assert.equal(reviewQueueDiagnostics(raiz).pending, 0, 'a fila do principal fica intacta');
+
+  const lista = JSON.parse(rodar(raiz, 'review.mjs', [`--root=${raizPlano}`, '--host=claude', 'plan', '--session=sess-wt', '--json']).stdout);
+  assert.equal(lista.total, 1, 'o plano no worktree acha o diário da sessão no principal');
+  assert.equal(lista.items[0].document, '.claude/context/area.md');
+  assert.deepEqual(lista.items[0].sources, ['src/a.js']);
+  assert.equal(lista.items[0].status, 'claimed');
+  assert.equal(bloqueio(stop(raiz, 'sess-wt', DELEGATE, { stop_hook_active: true })), null);
+  assert.equal(reviewQueueDiagnostics(raizPlano).counts.deferred, 1, 'a continuação fecha também a fila do worktree');
+}));
+
+test('E2E delegado com git: sessão rodando num worktree fora do repo bloqueia nele, como num checkout comum', () => projeto({}, ({ raiz, g }) => {
+  mapa(raiz, 'area', ['src/a.js']);
+  writeFileSync(join(raiz, '.gitignore'), '.claude/.*\n');
+  g('add', '-A'); g('commit', '-qm', 'base');
+  const wt = `${raiz}-fora`;
+  assert.equal(g('worktree', 'add', '-q', '-b', 'fora', wt).status, 0);
+  try {
+    recordSessionWriteEvent(wt, { session_id: 'sess-fora-wt' }, '--session-start');
+    editar(wt, 'sess-fora-wt', 'src/a.js', 'export function alfa() { return 11; }\n');
+    spawnSync('git', ['-C', wt, 'commit', '-qam', 'muda a'], { encoding: 'utf8' });
+    const b = bloqueio(stop(wt, 'sess-fora-wt'));
+    assert.equal(b?.decision, 'block');
+    assert.equal(JSON.parse(plan(wt, '--session=sess-fora-wt', '--json').stdout).total, 1);
+    assert.equal(reviewQueueDiagnostics(raiz).pending, 0, 'o principal não é tocado');
+  } finally { rmSync(wt, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); }
 }));

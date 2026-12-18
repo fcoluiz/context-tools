@@ -241,6 +241,14 @@ export function clearScope(root, role = null, env = process.env) {
   return removed;
 }
 
+/** Raiz do checkout git aninhado (pasta com `.git`, abaixo de `base`) que contém `path`, ou null. Sem git: só stat. */
+function nestedCheckout(base, path) {
+  for (let dir = dirname(resolve(path)); within(base, dir) && keyPath(dir) !== keyPath(base); dir = dirname(dir)) {
+    if (existsSync(join(dir, '.git'))) return dir;
+  }
+  return null;
+}
+
 /** O ticket mais próximo: o hook recebe o cwd, que pode ser uma subpasta da raiz do `brief`. */
 function scopeFor(cwd, role, opts) {
   let dir = resolve(cwd || process.cwd());
@@ -356,7 +364,13 @@ export function delegationDenial({ event = {}, cwd = null, role = roleFromEvent(
   if (!globs.length) {
     return `🧩 ${role}: no write scope was declared for this project. The main session declares it with \`ct brief --role=${role.slice(3)} --allow=<files>\`. ${ask}`;
   }
-  const outside = targets.filter((path) => !within(base, path) || !matchesScope(relative(base, path), globs));
+  // Escopo padrão do papel vale também dentro de um checkout aninhado (worktree em `.worktrees/<branch>`):
+  // o modo host delegado manda o ct-map-keeper atualizar as docs DO worktree, para irem no mesmo PR.
+  const nestedDefault = (path) => {
+    const nested = spec.defaultScope?.length ? nestedCheckout(base, path) : null;
+    return Boolean(nested) && matchesScope(relative(nested, path), spec.defaultScope);
+  };
+  const outside = targets.filter((path) => !within(base, path) || !(matchesScope(relative(base, path), globs) || nestedDefault(path)));
   if (!targets.length || !outside.length) return null;
   const shown = outside.slice(0, 3).map((p) => (within(base, p) ? relative(base, p).replace(/\\/g, '/') : p)).join(', ');
   return `🧩 ${role}: ${shown} is outside the declared write scope (${globs.slice(0, 8).join(', ')}). ${ask}`;

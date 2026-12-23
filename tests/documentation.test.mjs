@@ -88,6 +88,20 @@ test('autoInit falso mantém a feature consultável, mas não cria estrutura no 
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
+test('subpasta de um repositório não ganha ai-context próprio; a raiz e a subpasta configurada ganham', () => {
+  const root = tempProject();
+  try {
+    mkdirSync(join(root, '.git'));
+    const sub = join(root, 'apps', 'web');
+    mkdirSync(sub, { recursive: true });
+    assert.equal(documentationSessionContext(sub, {}), '');
+    assert.equal(existsSync(join(sub, 'ai-context')), false);
+    config(sub, '{}');
+    assert.match(documentationSessionContext(sub, {}), /Created:/);
+    assert.match(documentationSessionContext(root, {}), /Created:/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
 test('context-pack retorna documentação operacional antes de exploração textual', () => {
   const root = tempProject();
   try {

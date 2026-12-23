@@ -8,6 +8,14 @@ reconstructed from git history.
 
 ## [Unreleased]
 
+## [2.27.2] — 2026-12-23
+
+### Fixed
+- **A session opened in a subfolder of a repository created a second, empty `ai-context/` there.**
+  The host passes that folder as `CLAUDE_PROJECT_DIR`, and `SessionStart` initialized the structure
+  in it. The automatic creation now skips a folder inside a git repository, unless the folder has its
+  own `.git`, context-tools configuration or `ai-context/`. `ct docs init` still creates it on request.
+
 ## [2.27.1] — 2026-12-18
 
 ### Fixed

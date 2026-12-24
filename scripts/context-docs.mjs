@@ -45,6 +45,7 @@ function emitHook(root, eventName, text, notice = '', autoReview = false, system
 }
 
 function sessionNotice(root, cfg, context) {
+  if (!context) return '';
   const status = documentationStatus(root, cfg);
   const noticePath = statePath(root, '.documentation-session-notice.json');
   const signature = context.includes('Created:') ? 'created' : (status.documents <= 1 ? 'skeleton-only' : 'ready');

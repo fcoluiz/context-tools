@@ -864,9 +864,23 @@ export function documentationDrift(root = resolveRoot(), cfg = loadConfig(root),
   return { status: 'ready', items };
 }
 
+/**
+ * Subpasta de um repositório, sem configuração nem ai-context próprios: a sessão aberta ali (o host
+ * passa a subpasta em CLAUDE_PROJECT_DIR) não pode criar uma segunda estrutura vazia no projeto.
+ */
+function bareRepoSubfolder(root, config) {
+  if (existsSync(join(root, '.git')) || existsSync(config.rootPath)) return false;
+  if (['.claude/context-tools.json', '.codex/context-tools.json', 'context-tools.json'].some((file) => existsSync(join(root, file)))) return false;
+  for (let cur = resolve(root), up = dirname(cur); up !== cur; cur = up, up = dirname(cur)) {
+    if (existsSync(join(up, '.git'))) return true;
+  }
+  return false;
+}
+
 export function documentationSessionContext(root = resolveRoot(), cfg = loadConfig(root)) {
   const config = documentationConfig(root, cfg);
   if (!config.enabled || !config.valid) return '';
+  if (config.autoInit && bareRepoSubfolder(root, config)) return '';
   const init = config.autoInit ? initializeDocumentation(root, cfg) : { created: [] };
   const catalog = buildDocumentationCatalog(root, cfg);
   const created = init.created.length ? ` Created: ${init.created.map((value) => sanitizeModelText(value, 160)).join(', ')}.` : '';
